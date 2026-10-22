@@ -7,8 +7,15 @@ import { getDb } from '@/lib/db/client';
  * derived once and every product's cost adds up the same way.
  */
 
-export const TIPOS_INSUMO = ['Material', 'Consumible', 'Componente', 'Empaque', 'Máquina', 'Otro'] as const;
+export const TIPOS_INSUMO = ['Material', 'Consumible', 'Componente', 'Empaque', 'Máquina', 'Mano de obra', 'Otro'] as const;
 export type TipoInsumo = (typeof TIPOS_INSUMO)[number];
+
+/** Time, not things: these cost money but are never in stock nor loaded in a machine. */
+export const TIPOS_SIN_STOCK: readonly TipoInsumo[] = ['Máquina', 'Mano de obra'];
+
+export function tieneStock(tipo: TipoInsumo): boolean {
+  return !TIPOS_SIN_STOCK.includes(tipo);
+}
 
 export type Insumo = {
   id: number;
@@ -71,7 +78,7 @@ export function listarInsumos(): Insumo[] {
   return getDb()
     .prepare(
       `SELECT * FROM micho_insumos
-        ORDER BY CASE tipo WHEN 'Material' THEN 0 WHEN 'Consumible' THEN 1 WHEN 'Componente' THEN 2 WHEN 'Empaque' THEN 3 WHEN 'Máquina' THEN 4 ELSE 5 END, nombre, marca`
+        ORDER BY CASE tipo WHEN 'Material' THEN 0 WHEN 'Consumible' THEN 1 WHEN 'Componente' THEN 2 WHEN 'Empaque' THEN 3 WHEN 'Máquina' THEN 4 WHEN 'Mano de obra' THEN 5 ELSE 6 END, nombre, marca`
     )
     .all() as Insumo[];
 }
@@ -163,10 +170,18 @@ export function insumosConStock(): Set<number> {
   return new Set(filas.map((f) => f.insumo_id));
 }
 
-/** Deletes a supply only when no product and no stock uses it; returns whether it did. */
+/**
+ * Deletes a supply only when no product and no stock uses it; returns whether it did.
+ * A machine's hour supply can go: the machine loses the link and gets a new one
+ * the next time the calculator saves to a product.
+ */
 export function borrarInsumo(id: number): boolean {
   if (usosPorInsumo().get(id) || insumosConStock().has(id)) return false;
-  getDb().prepare(`DELETE FROM micho_insumos WHERE id = ?`).run(id);
+  const db = getDb();
+  db.transaction(() => {
+    db.prepare(`UPDATE micho_maquinas SET insumo_hora_id = NULL WHERE insumo_hora_id = ?`).run(id);
+    db.prepare(`DELETE FROM micho_insumos WHERE id = ?`).run(id);
+  })();
   return true;
 }
 

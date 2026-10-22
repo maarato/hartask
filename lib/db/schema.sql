@@ -273,6 +273,14 @@ CREATE TABLE IF NOT EXISTS micho_maquinas (
   -- Consumibles que puede tener cargados a la vez: 4 con AMS, 1 normalmente.
   ranuras INTEGER NOT NULL DEFAULT 1,
   orden INTEGER NOT NULL DEFAULT 0,
+  -- Costo por hora: luz (watts × precio del kWh), desgaste (lo que costó ÷
+  -- las horas en que se paga) y refacciones por hora. NULL = no se sabe.
+  potencia_w REAL,
+  precio_compra REAL,
+  vida_horas REAL,
+  refacciones_hora REAL,
+  -- Insumo tipo Máquina que lleva ese costo por hora al costeo de productos.
+  insumo_hora_id INTEGER REFERENCES micho_insumos(id),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

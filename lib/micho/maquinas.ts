@@ -26,6 +26,16 @@ export type Maquina = {
   estado: EstadoMaquina;
   ranuras: number;
   orden: number;
+  /** Average draw while working, watts. The hour cost fields are null while unknown. */
+  potencia_w: number | null;
+  /** What the machine cost, MXN. */
+  precio_compra: number | null;
+  /** Hours of work over which that purchase is paid back. */
+  vida_horas: number | null;
+  /** Spare parts per hour of work (nozzles, belts, a laser module...), MXN. */
+  refacciones_hora: number | null;
+  /** The Máquina supply carrying this hour cost into product costings. */
+  insumo_hora_id: number | null;
   created_at: string;
   updated_at: string;
 };

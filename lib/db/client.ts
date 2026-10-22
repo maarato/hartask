@@ -54,7 +54,13 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   // Micho Store: brand and usage of a material.
   { table: 'micho_insumos', column: 'marca', definition: "TEXT NOT NULL DEFAULT '' COLLATE NOCASE" },
   { table: 'micho_insumos', column: 'temp_cama', definition: 'REAL' },
-  { table: 'micho_insumos', column: 'uso', definition: 'TEXT' }
+  { table: 'micho_insumos', column: 'uso', definition: 'TEXT' },
+  // Micho Store: what a machine hour costs, for the cost calculator.
+  { table: 'micho_maquinas', column: 'potencia_w', definition: 'REAL' },
+  { table: 'micho_maquinas', column: 'precio_compra', definition: 'REAL' },
+  { table: 'micho_maquinas', column: 'vida_horas', definition: 'REAL' },
+  { table: 'micho_maquinas', column: 'refacciones_hora', definition: 'REAL' },
+  { table: 'micho_maquinas', column: 'insumo_hora_id', definition: 'INTEGER REFERENCES micho_insumos(id)' }
 ];
 
 /** Tables whose rows are identified across origins by a uuid. */

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Color, ListaColores } from '@/components/color';
 import { listarProductos } from '@/lib/micho/catalogo';
-import { cantidad, listarInsumos, nombreInsumo } from '@/lib/micho/costos';
+import { cantidad, listarInsumos, nombreInsumo, tieneStock } from '@/lib/micho/costos';
 import { listarStockMateriales, listarStockProductos, movimientos } from '@/lib/micho/stock';
 import {
   fabricarAction,
@@ -31,7 +31,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
   const totalPiezas = stockProductos.reduce((s, x) => s + x.cantidad, 0);
   const materiales = listarStockMateriales();
   const bajos = materiales.filter((m) => m.bajo).length;
-  const insumosConStock = listarInsumos().filter((i) => i.tipo !== 'Máquina');
+  const insumosConStock = listarInsumos().filter((i) => tieneStock(i.tipo));
   const historial = movimientos({ limite: 40 });
 
   return (

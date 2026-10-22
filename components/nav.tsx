@@ -10,6 +10,7 @@ const TABS = [
   { href: '/canales', label: 'Canales' },
   { href: '/stock', label: 'Stock' },
   { href: '/maquinas', label: 'Máquinas' },
+  { href: '/calculadora', label: 'Calculadora' },
   { href: '/tasks', label: 'Tasks' },
   { href: '/prompts', label: 'Prompts' },
   { href: '/summary', label: 'Summary' },

@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { addNote, createTask, setTaskStatus, updateTask } from '@/lib/hartask/repositories/tasks';
 import { isTaskStatus } from '@/lib/hartask/types';
 import { listarProductos } from '@/lib/micho/catalogo';
+import { aNumero, guardarCostoMaquina } from '@/lib/micho/calculadora';
 import { asegurarFicha, FICHA_MAQUINA } from '@/lib/micho/fichas';
 import {
   actualizarMaquina,
@@ -53,6 +54,26 @@ function refrescar(): void {
   revalidatePath('/maquinas/[slug]', 'page');
   revalidatePath('/tasks');
   revalidatePath('/stock');
+}
+
+/** A cost field: blank or negative means not known yet. */
+function costo(formData: FormData, field: string): number | null {
+  const n = aNumero(text(formData, field));
+  return n !== null && n >= 0 ? n : null;
+}
+
+/** Watts, purchase price, hours of life and spare parts per hour; the hour supply follows. */
+export async function costoMaquinaAction(formData: FormData): Promise<void> {
+  const m = maquina(formData);
+  guardarCostoMaquina(m.id, {
+    potencia_w: costo(formData, 'potencia_w'),
+    precio_compra: costo(formData, 'precio_compra'),
+    vida_horas: costo(formData, 'vida_horas') || null,
+    refacciones_hora: costo(formData, 'refacciones_hora')
+  });
+  refrescar();
+  revalidatePath('/calculadora');
+  revalidatePath('/insumos');
 }
 
 export async function crearMaquinaAction(formData: FormData): Promise<void> {

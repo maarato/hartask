@@ -4,7 +4,8 @@ import { Color, ListaColores } from '@/components/color';
 import { Markdown } from '@/components/markdown';
 import { CLOSED_STATUSES, type TaskStatus } from '@/lib/hartask/types';
 import { listarProductos } from '@/lib/micho/catalogo';
-import { listarInsumos, nombreInsumo, resumenUso, todosLosPuntosTemp } from '@/lib/micho/costos';
+import { ajustes, costoHora } from '@/lib/micho/calculadora';
+import { listarInsumos, nombreInsumo, pesos, resumenUso, tieneStock, todosLosPuntosTemp } from '@/lib/micho/costos';
 import { obtenerFicha } from '@/lib/micho/fichas';
 import {
   claveFicha,
@@ -21,6 +22,7 @@ import {
   borrarMaquinaAction,
   bitacoraMaquinaAction,
   consumibleAction,
+  costoMaquinaAction,
   editarMaquinaAction,
   encolarAction,
   estadoMaquinaAction,
@@ -75,11 +77,12 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
   const terminados = cola.filter((t) => t.estado === 'Hecho' || t.estado === 'Cancelado').slice(0, 15);
   const productosLista = listarProductos().filter((p) => p.slug);
   const productos = new Map<string | null, string>(productosLista.map((p) => [p.slug, p.nombre]));
-  const insumos = listarInsumos().filter((i) => i.tipo !== 'Máquina');
+  const insumos = listarInsumos().filter((i) => tieneStock(i.tipo));
   const porId = new Map(insumos.map((i) => [i.id, i]));
   const puntos = todosLosPuntosTemp();
   const tareas = ficha?.subtareas.filter((t) => !CLOSED_STATUSES.includes(t.status)) ?? [];
   const tareasHechas = ficha?.subtareas.filter((t) => CLOSED_STATUSES.includes(t.status)) ?? [];
+  const costo = costoHora(m, ajustes().precioKwh);
   const ultimoEnCola = abiertos.filter((t) => t.estado === 'En cola').at(-1)?.id;
   const primeroEnCola = abiertos.find((t) => t.estado === 'En cola')?.id;
 
@@ -324,6 +327,56 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
             </ul>
           </details>
         ) : null}
+      </section>
+
+      <section className="card stack" id="costo">
+        <header className="section-head">
+          <h2>Costo por hora</h2>
+          {costo.total !== null ? (
+            <span className={`badge ${costo.faltan.length ? 'costo-incompleto' : 'costo'}`}>
+              {pesos(costo.total)}/h{costo.faltan.length ? ' (incompleto)' : ''}
+            </span>
+          ) : (
+            <span className="badge costo-falta">sin costo</span>
+          )}
+          <Link href="/calculadora" className="muted small" style={{ marginLeft: 'auto' }}>
+            Calculadora →
+          </Link>
+        </header>
+        <form action={costoMaquinaAction} className="row" style={{ margin: 0 }}>
+          <input type="hidden" name="slug" value={m.slug} />
+          <label className="row campo-num">
+            <span className="muted small">Consumo</span>
+            <input name="potencia_w" inputMode="decimal" defaultValue={m.potencia_w ?? ''} placeholder="?" aria-label="Consumo en watts" />
+            <span className="muted small">W</span>
+          </label>
+          <label className="row campo-num">
+            <span className="muted small">Costó $</span>
+            <input name="precio_compra" inputMode="decimal" defaultValue={m.precio_compra ?? ''} placeholder="?" aria-label="Lo que costó la máquina" />
+          </label>
+          <label className="row campo-num">
+            <span className="muted small">Se paga en</span>
+            <input name="vida_horas" inputMode="decimal" defaultValue={m.vida_horas ?? ''} placeholder="?" aria-label="Horas de vida" />
+            <span className="muted small">h</span>
+          </label>
+          <label className="row campo-num">
+            <span className="muted small">Refacciones $</span>
+            <input name="refacciones_hora" inputMode="decimal" defaultValue={m.refacciones_hora ?? ''} placeholder="?" aria-label="Refacciones por hora" />
+            <span className="muted small">/h</span>
+          </label>
+          <button type="submit">Guardar</button>
+        </form>
+        <span className="small muted">
+          Luz {costo.luz === null ? '—' : `${pesos(costo.luz)}/h`} · Desgaste{' '}
+          {costo.desgaste === null ? '—' : `${pesos(costo.desgaste)}/h`} · Refacciones{' '}
+          {costo.refacciones === null ? '—' : `${pesos(costo.refacciones)}/h`}
+          {costo.faltan.length ? <span className="blocked"> · Falta: {costo.faltan.join(', ')}</span> : null}
+        </span>
+        <span className="muted small">
+          Consumo: lo que jala trabajando (no el de la fuente), en watts. “Se paga en”: las horas de trabajo en que
+          quieres recuperar lo que costó. Refacciones: boquillas, bandas, módulo… repartido por hora. El precio del kWh
+          es uno para todo el taller y se pone en la <Link href="/calculadora#ajustes" className="task-link">Calculadora</Link>.
+        </span>
       </section>
 
       <section className="card stack">
