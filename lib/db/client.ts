@@ -60,7 +60,11 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   { table: 'micho_maquinas', column: 'precio_compra', definition: 'REAL' },
   { table: 'micho_maquinas', column: 'vida_horas', definition: 'REAL' },
   { table: 'micho_maquinas', column: 'refacciones_hora', definition: 'REAL' },
-  { table: 'micho_maquinas', column: 'insumo_hora_id', definition: 'INTEGER REFERENCES micho_insumos(id)' }
+  { table: 'micho_maquinas', column: 'insumo_hora_id', definition: 'INTEGER REFERENCES micho_insumos(id)' },
+  // Micho Store: what a channel withholds in taxes, and its own fee simulator.
+  { table: 'micho_canales', column: 'retencion_isr_pct', definition: 'REAL' },
+  { table: 'micho_canales', column: 'retencion_iva_pct', definition: 'REAL' },
+  { table: 'micho_canales', column: 'simulador_url', definition: 'TEXT' }
 ];
 
 /** Tables whose rows are identified across origins by a uuid. */

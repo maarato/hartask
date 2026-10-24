@@ -458,7 +458,7 @@ export default async function ProductoPage({
                   <th>Canal</th>
                   <th style={{ textAlign: 'right' }}>Sugerido</th>
                   <th>Cobras</th>
-                  <th style={{ textAlign: 'right' }}>Canal + envío</th>
+                  <th style={{ textAlign: 'right' }}>Canal, envío e impuestos</th>
                   <th style={{ textAlign: 'right' }}>Te queda</th>
                   <th style={{ textAlign: 'right' }}>Margen</th>
                 </tr>
@@ -492,7 +492,7 @@ export default async function ProductoPage({
                         </form>
                       </td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className="muted">
-                        {r ? pesos(r.canal + r.envio) : '—'}
+                        {r ? pesos(r.canal + r.envio + r.impuestos) : '—'}
                       </td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={r && r.ganancia < 0 ? 'blocked' : undefined}>
                         {r ? <strong>{pesos(r.ganancia)}</strong> : '—'}
@@ -514,8 +514,12 @@ export default async function ProductoPage({
           <span className="small margen-bajo">El costeo está incompleto (algún insumo sin precio): lo que te queda es menos.</span>
         ) : null}
         <span className="muted small">
-          Sugerido = (costo + cargo fijo + envío) ÷ (1 − comisión − margen), redondeado hacia arriba. Deja vacío
-          “Cobras” si no lo vendes en ese canal.
+          Sugerido = (costo + cargo fijo + envío) ÷ (1 − comisión − retenciones ÷ 1.16 − margen), redondeado hacia
+          arriba. Deja vacío “Cobras” si no lo vendes en ese canal. El desglose por canal está en la{' '}
+          <Link href={`/calculadora?t=utilidad&prod=${slug}`} className="task-link">
+            Calculadora → Utilidad
+          </Link>
+          .
         </span>
       </section>
 

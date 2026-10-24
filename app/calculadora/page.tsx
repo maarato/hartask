@@ -22,6 +22,7 @@ import { cantidad, type Insumo, listarInsumos, nombreInsumo, pesos, tieneStock, 
 import { listarMaquinas } from '@/lib/micho/maquinas';
 import { canalCompleto, listarCanales, margenObjetivo, precioSugerido } from '@/lib/micho/precios';
 import { ajustesAction, guardarEnProductoAction } from './actions';
+import { Utilidad } from './utilidad';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,21 +102,34 @@ export default async function CalculadoraPage({ searchParams }: { searchParams: 
     return i ? medidaHoja(i.unidad) : null;
   })();
 
+  const utilidad = v('t') === 'utilidad';
+
   return (
     <div className="stack sections">
       <ListaColores />
       <header className="section-head">
-        <h1 style={{ margin: 0 }}>Calculadora de costos</h1>
-        <p className="muted">Cuánto cuesta una pieza: material, tiempo de máquina, fallas, empaque y tu trabajo.</p>
-        <nav className="vista-toggle" aria-label="Técnica">
+        <h1 style={{ margin: 0 }}>Calculadora</h1>
+        <p className="muted">
+          {utilidad
+            ? 'Cuánto te queda de cada venta en cada canal, después de comisiones, envío, impuestos y el costo.'
+            : 'Cuánto cuesta una pieza: material, tiempo de máquina, fallas, empaque y tu trabajo.'}
+        </p>
+        <nav className="vista-toggle" aria-label="Calculadora">
           {(Object.keys(PESTANAS) as Pestana[]).map((t) => (
-            <Link key={t} href={`/calculadora?t=${t}`} aria-current={p === t ? 'page' : undefined}>
+            <Link key={t} href={`/calculadora?t=${t}`} aria-current={!utilidad && p === t ? 'page' : undefined}>
               {PESTANAS[t]}
             </Link>
           ))}
+          <Link href="/calculadora?t=utilidad" aria-current={utilidad ? 'page' : undefined}>
+            Utilidad
+          </Link>
         </nav>
       </header>
 
+      {utilidad ? (
+        <Utilidad v={v} />
+      ) : (
+      <>
       <form method="get" action="/calculadora" className="stack calc">
         <input type="hidden" name="t" value={p} />
 
@@ -338,6 +352,9 @@ export default async function CalculadoraPage({ searchParams }: { searchParams: 
               {!r.completo ? (
                 <span className="small margen-bajo">Con el costo incompleto el sugerido sale bajo.</span>
               ) : null}
+              <Link href={`/calculadora?t=utilidad&costo=${r.porPieza.toFixed(2)}`} className="task-link small">
+                Ver la utilidad por canal con este costo →
+              </Link>
             </>
           ) : null}
 
@@ -430,6 +447,8 @@ export default async function CalculadoraPage({ searchParams }: { searchParams: 
           })}
         </ul>
       </section>
+      </>
+      )}
     </div>
   );
 }

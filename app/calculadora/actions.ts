@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { listarProductos } from '@/lib/micho/catalogo';
 import { ajustes, aNumero, fijarManoObra, guardarAjustes, guardarEnProducto, leerEntrada } from '@/lib/micho/calculadora';
+import { fijarPrecio, listarCanales } from '@/lib/micho/precios';
 
 function text(formData: FormData, field: string): string | null {
   const value = formData.get(field);
@@ -47,4 +48,17 @@ export async function guardarEnProductoAction(formData: FormData): Promise<void>
   revalidatePath('/insumos');
   revalidatePath('/micho');
   redirect(`/productos/${slug}`);
+}
+
+/** From the utility tab: the price tried there becomes the product's price on that channel. */
+export async function guardarPrecioAction(formData: FormData): Promise<void> {
+  const slug = text(formData, 'slug');
+  const canalId = Number(text(formData, 'canal_id'));
+  const precio = aNumero(text(formData, 'precio'));
+  if (!slug || !listarProductos().some((p) => p.slug === slug)) return;
+  if (!listarCanales().some((c) => c.id === canalId) || precio === null || precio <= 0) return;
+  fijarPrecio(slug, canalId, precio);
+  revalidatePath('/calculadora');
+  revalidatePath('/productos', 'layout');
+  revalidatePath('/micho');
 }

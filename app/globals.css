@@ -443,3 +443,12 @@ button.mini { padding:3px 9px; font-size:12px; border-radius:7px; }
   .calc-linea, .calc-linea.sin-color { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
   .calc-linea select { grid-column:1 / -1; }
 }
+/* Utilidad por canal: one card per channel, side by side, one per row on a phone. */
+.utilidad-canales { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:16px; }
+.utilidad-canal { gap:10px; }
+.utilidad-recibes { display:flex; align-items:baseline; gap:8px; border-left:3px solid #2f9e6b; padding-left:10px; }
+.utilidad-recibes strong { font-size:22px; }
+.desglose td { padding:6px 0; }
+.desglose td + td { padding-left:12px; }
+.desglose .campo-num input { flex:0 0 64px !important; width:64px; }
+.desglose-total td { border-top:1px solid #2a2f37; font-weight:600; }

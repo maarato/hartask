@@ -2,9 +2,10 @@ import { getDb } from '@/lib/db/client';
 
 /**
  * Selling price per channel. A channel takes a percentage of the price, may
- * charge a fixed fee per sale, and the seller may absorb shipping. Given a
- * product's production cost, that is enough to say what a price leaves and
- * what price leaves the target margin.
+ * charge a fixed fee per sale, may withhold taxes, and the seller may absorb
+ * shipping. Given a product's production cost, that is enough to say what a
+ * price leaves and what price leaves the target margin. Each channel is its own
+ * calculation, side by side: Mercado Libre Clásica and Premium are two of them.
  *
  * Nothing here guesses a channel's rates: unknown values stay null and count
  * as zero in the maths, which the page says out loud.
@@ -13,12 +14,18 @@ import { getDb } from '@/lib/db/client';
 export type Canal = {
   id: number;
   nombre: string;
-  /** Percentage of the sale price the channel keeps (commission, payment fee, withholdings). */
+  /** Percentage of the sale price the channel keeps (commission, payment fee). */
   comision_pct: number | null;
   /** Fixed amount per sale, in MXN. */
   cargo_fijo: number | null;
   /** Shipping the seller pays per sale, in MXN. */
   envio: number | null;
+  /** ISR withheld, as a percentage of the price before IVA (Mercado Libre: 2.5). */
+  retencion_isr_pct: number | null;
+  /** IVA withheld, as a percentage of the price before IVA (Mercado Libre: 8). */
+  retencion_iva_pct: number | null;
+  /** The channel's own fee simulator, to check its rates against. */
+  simulador_url: string | null;
   notas: string | null;
   orden: number;
   updated_at: string;
@@ -29,13 +36,28 @@ export const CANALES_BASICOS = ['Mercado Libre', 'Instagram', 'Tiendanube'];
 
 export const MARGEN_POR_DEFECTO = 30;
 
+/**
+ * Prices include IVA; withholdings are taken from the price before it, as
+ * Mercado Libre does: $289 → $249.14 → ISR 2.5% $6.23, IVA 8% $19.93.
+ */
+export const IVA = 0.16;
+
 export type DatosCanal = {
   nombre: string;
   comision_pct?: number | null;
   cargo_fijo?: number | null;
   envio?: number | null;
+  retencion_isr_pct?: number | null;
+  retencion_iva_pct?: number | null;
+  simulador_url?: string | null;
   notas?: string | null;
 };
+
+const COLUMNAS = ['comision_pct', 'cargo_fijo', 'envio', 'retencion_isr_pct', 'retencion_iva_pct', 'simulador_url', 'notas'] as const;
+
+function valores(d: DatosCanal): (number | string | null)[] {
+  return COLUMNAS.map((c) => d[c] ?? null);
+}
 
 // ---------------------------------------------------------------------------
 // Channels
@@ -50,19 +72,34 @@ export function crearCanal(d: DatosCanal): Canal {
   const orden = (db.prepare(`SELECT COALESCE(MAX(orden), 0) + 1 AS n FROM micho_canales`).get() as { n: number }).n;
   const info = db
     .prepare(
-      `INSERT INTO micho_canales (nombre, comision_pct, cargo_fijo, envio, notas, orden) VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT INTO micho_canales (nombre, ${COLUMNAS.join(', ')}, orden) VALUES (?, ${COLUMNAS.map(() => '?').join(', ')}, ?)`
     )
-    .run(d.nombre, d.comision_pct ?? null, d.cargo_fijo ?? null, d.envio ?? null, d.notas ?? null, orden);
+    .run(d.nombre, ...valores(d), orden);
   return db.prepare(`SELECT * FROM micho_canales WHERE id = ?`).get(info.lastInsertRowid) as Canal;
 }
 
 export function actualizarCanal(id: number, d: DatosCanal): void {
   getDb()
     .prepare(
-      `UPDATE micho_canales SET nombre = ?, comision_pct = ?, cargo_fijo = ?, envio = ?, notas = ?,
+      `UPDATE micho_canales SET nombre = ?, ${COLUMNAS.map((c) => `${c} = ?`).join(', ')},
               updated_at = CURRENT_TIMESTAMP WHERE id = ?`
     )
-    .run(d.nombre, d.comision_pct ?? null, d.cargo_fijo ?? null, d.envio ?? null, d.notas ?? null, id);
+    .run(d.nombre, ...valores(d), id);
+}
+
+/** Moves a channel one place up or down, so the variants of one channel can sit together. */
+export function moverCanal(id: number, direccion: -1 | 1): void {
+  const db = getDb();
+  db.transaction(() => {
+    const canales = listarCanales();
+    const i = canales.findIndex((c) => c.id === id);
+    const j = i + direccion;
+    if (i < 0 || j < 0 || j >= canales.length) return;
+    [canales[i], canales[j]] = [canales[j], canales[i]];
+    // Renumbered from scratch: rows created together may share an orden.
+    const fijar = db.prepare(`UPDATE micho_canales SET orden = ? WHERE id = ?`);
+    canales.forEach((c, k) => fijar.run(k + 1, c.id));
+  })();
 }
 
 /** Deletes a channel together with the prices set for it; returns how many prices went with it. */
@@ -143,39 +180,80 @@ export function fijarPrecio(slug: string, canalId: number, precio: number | null
 // ---------------------------------------------------------------------------
 
 export type Cuenta = {
+  precio: number;
+  comision: number;
+  fijo: number;
   /** What the channel keeps of this price: percentage + fixed fee. */
   canal: number;
   envio: number;
+  isr: number;
+  iva: number;
+  /** ISR + IVA withheld. */
+  impuestos: number;
+  /** What the channel pays out: the price less its fees, shipping and withholdings. */
+  recibes: number;
   costo: number;
-  /** What is left after the channel, shipping and production cost. */
+  /** What is left after all that and the production cost. */
   ganancia: number;
   /** ganancia / precio, as a percentage. */
   margen: number;
 };
 
-/** What a given price leaves on a channel, for a production cost. */
-export function cuenta(precio: number, costo: number, canal: Canal): Cuenta {
+/**
+ * What a given price leaves on a channel, for a production cost. Shipping
+ * depends on the parcel, so a calculation may pass its own instead of the
+ * channel's usual one.
+ */
+export function cuenta(precio: number, costo: number, canal: Canal, envio: number = canal.envio ?? 0): Cuenta {
   const comision = (precio * (canal.comision_pct ?? 0)) / 100;
   const fijo = canal.cargo_fijo ?? 0;
-  const envio = canal.envio ?? 0;
-  const ganancia = precio - comision - fijo - envio - costo;
-  return { canal: comision + fijo, envio, costo, ganancia, margen: precio > 0 ? (ganancia / precio) * 100 : 0 };
+  const base = precio / (1 + IVA);
+  const isr = (base * (canal.retencion_isr_pct ?? 0)) / 100;
+  const iva = (base * (canal.retencion_iva_pct ?? 0)) / 100;
+  const recibes = precio - comision - fijo - envio - isr - iva;
+  const ganancia = recibes - costo;
+  return {
+    precio,
+    comision,
+    fijo,
+    canal: comision + fijo,
+    envio,
+    isr,
+    iva,
+    impuestos: isr + iva,
+    recibes,
+    costo,
+    ganancia,
+    margen: precio > 0 ? (ganancia / precio) * 100 : 0
+  };
 }
 
 /**
  * The price that leaves the target margin on a channel, rounded up to a whole
- * peso. Null when the channel's percentage and the margin together reach 100%,
- * where no price can work.
+ * peso. Null when the channel's percentages and the margin together reach
+ * 100%, where no price can work.
  *
- *   precio = (costo + cargo fijo + envío) / (1 − comisión% − margen%)
+ *   precio = (costo + cargo fijo + envío) / (1 − comisión% − retenciones% ÷ 1.16 − margen%)
  */
-export function precioSugerido(costo: number, canal: Canal, margenPct: number): number | null {
-  const resto = 1 - (canal.comision_pct ?? 0) / 100 - margenPct / 100;
+export function precioSugerido(
+  costo: number,
+  canal: Canal,
+  margenPct: number,
+  envio: number = canal.envio ?? 0
+): number | null {
+  const retenciones = ((canal.retencion_isr_pct ?? 0) + (canal.retencion_iva_pct ?? 0)) / 100 / (1 + IVA);
+  const resto = 1 - (canal.comision_pct ?? 0) / 100 - retenciones - margenPct / 100;
   if (resto <= 0) return null;
-  return Math.ceil((costo + (canal.cargo_fijo ?? 0) + (canal.envio ?? 0)) / resto);
+  return Math.ceil((costo + (canal.cargo_fijo ?? 0) + envio) / resto);
 }
 
 /** Whether the channel's rates are all written down; the maths treats a missing one as 0. */
 export function canalCompleto(canal: Canal): boolean {
-  return canal.comision_pct !== null && canal.cargo_fijo !== null && canal.envio !== null;
+  return (
+    canal.comision_pct !== null &&
+    canal.cargo_fijo !== null &&
+    canal.envio !== null &&
+    canal.retencion_isr_pct !== null &&
+    canal.retencion_iva_pct !== null
+  );
 }

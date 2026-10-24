@@ -328,6 +328,11 @@ CREATE TABLE IF NOT EXISTS micho_canales (
   comision_pct REAL,
   cargo_fijo REAL,
   envio REAL,
+  -- Retenciones de ISR e IVA, en % del precio sin IVA (Mercado Libre: 2.5 y 8).
+  retencion_isr_pct REAL,
+  retencion_iva_pct REAL,
+  -- Liga al simulador de costos del propio canal.
+  simulador_url TEXT,
   notas TEXT,
   orden INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP

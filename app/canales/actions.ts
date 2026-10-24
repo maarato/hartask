@@ -7,6 +7,7 @@ import {
   crearCanal,
   crearCanalesBasicos,
   fijarMargenObjetivo,
+  moverCanal,
   type DatosCanal
 } from '@/lib/micho/precios';
 
@@ -24,6 +25,12 @@ function numero(formData: FormData, field: string): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+/** Only a web address: the link is rendered, so nothing else may reach an href. */
+function liga(formData: FormData, field: string): string | null {
+  const url = text(formData, field);
+  return url && /^https?:\/\//i.test(url) ? url : null;
+}
+
 function datos(formData: FormData): DatosCanal | null {
   const nombre = text(formData, 'nombre');
   if (!nombre) return null;
@@ -32,6 +39,9 @@ function datos(formData: FormData): DatosCanal | null {
     comision_pct: numero(formData, 'comision_pct'),
     cargo_fijo: numero(formData, 'cargo_fijo'),
     envio: numero(formData, 'envio'),
+    retencion_isr_pct: numero(formData, 'retencion_isr_pct'),
+    retencion_iva_pct: numero(formData, 'retencion_iva_pct'),
+    simulador_url: liga(formData, 'simulador_url'),
     notas: text(formData, 'notas')
   };
 }
@@ -39,6 +49,7 @@ function datos(formData: FormData): DatosCanal | null {
 /** Rates feed every product's price table. */
 function refrescar(): void {
   revalidatePath('/canales');
+  revalidatePath('/calculadora');
   revalidatePath('/productos');
   revalidatePath('/productos/[slug]', 'page');
   revalidatePath('/micho');
@@ -72,6 +83,14 @@ export async function borrarCanalAction(formData: FormData): Promise<void> {
   const id = Number(text(formData, 'id'));
   if (!id || formData.get('confirmar') !== 'on') return;
   borrarCanal(id);
+  refrescar();
+}
+
+export async function moverCanalAction(formData: FormData): Promise<void> {
+  const id = Number(text(formData, 'id'));
+  const direccion = Number(text(formData, 'direccion'));
+  if (!id || (direccion !== -1 && direccion !== 1)) return;
+  moverCanal(id, direccion);
   refrescar();
 }
 
