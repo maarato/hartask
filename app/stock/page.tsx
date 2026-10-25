@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { Color, ListaColores } from '@/components/color';
 import { listarProductos } from '@/lib/micho/catalogo';
 import { cantidad, listarInsumos, nombreInsumo, tieneStock } from '@/lib/micho/costos';
-import { listarStockMateriales, listarStockProductos, movimientos } from '@/lib/micho/stock';
+import { todasLasPiezas } from '@/lib/micho/sets';
+import { disponiblesSet, listarStockMateriales, listarStockProductos, movimientos, stockPorProducto } from '@/lib/micho/stock';
 import {
   fabricarAction,
   fijarMaterialAction,
@@ -33,6 +34,9 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
   const bajos = materiales.filter((m) => m.bajo).length;
   const insumosConStock = listarInsumos().filter((i) => tieneStock(i.tipo));
   const historial = movimientos({ limite: 40 });
+  // Sets have no stock of their own: how many their pieces make, to sell from their page.
+  const porProducto = stockPorProducto();
+  const sets = [...todasLasPiezas()].map(([slug, piezas]) => ({ slug, disponibles: disponiblesSet(piezas, porProducto)! }));
 
   return (
     <div className="stack sections">
@@ -136,6 +140,28 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
           <p className="muted small">Sin piezas registradas. Usa “Registrar fabricación” cuando hagas un lote.</p>
         )}
       </section>
+
+      {sets.length ? (
+        <section className="card stack">
+          <header className="section-head">
+            <h2>Sets</h2>
+            <span className="muted small">se arman con otros productos; se venden desde su ficha</span>
+          </header>
+          <ul className="sin-vinetas stack" style={{ gap: 6 }}>
+            {sets.map(({ slug, disponibles }) => (
+              <li key={slug} className="row small" style={{ margin: 0 }}>
+                <strong>{disponibles.total} pz</strong>
+                <Link href={`/productos/${slug}#stock`} className="task-link">
+                  {nombre.get(slug) ?? slug}
+                </Link>
+                <span className="muted">
+                  {disponibles.porPieza.map((d) => `${nombre.get(d.slug) ?? d.slug}: ${d.hay}`).join(' · ')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="card stack">
         <header className="section-head">

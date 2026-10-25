@@ -1,4 +1,5 @@
 import { getDb } from '@/lib/db/client';
+import { type Pieza, todasLasPiezas } from '@/lib/micho/sets';
 
 /**
  * Production cost, the same shape for every product: a list of supplies
@@ -53,11 +54,21 @@ export type Linea = {
   subtotal: number | null;
 };
 
+/** A product that is a piece of this one, with what it costs. */
+export type CostoPieza = Pieza & {
+  /** The piece's own costing; null while it has none. */
+  costeo: Costeo | null;
+  /** cantidad × the piece's total; null while the piece has no costing. */
+  subtotal: number | null;
+};
+
 export type Costeo = {
   lineas: Linea[];
-  /** Sum of the lines that have a price. */
+  /** Products this one is made of (a set), each with its cost. */
+  piezas: CostoPieza[];
+  /** Sum of the lines and pieces that have a price. */
   total: number;
-  /** False when some line's supply has no price: the total is then a floor. */
+  /** False when some supply or piece has no price: the total is then a floor. */
   completo: boolean;
 };
 
@@ -222,28 +233,55 @@ const SELECT_LINEAS = `
          ${NOMBRE_INSUMO_SQL} AS insumo, i.tipo, i.unidad, i.precio
     FROM micho_producto_insumos l JOIN micho_insumos i ON i.id = l.insumo_id`;
 
-function armar(filas: Omit<Linea, 'subtotal'>[]): Costeo {
+function armar(filas: Omit<Linea, 'subtotal'>[], piezas: CostoPieza[]): Costeo {
   const lineas = filas.map((f) => ({ ...f, subtotal: f.precio === null ? null : f.cantidad * f.precio }));
   return {
     lineas,
-    total: lineas.reduce((s, l) => s + (l.subtotal ?? 0), 0),
-    completo: lineas.every((l) => l.subtotal !== null)
+    piezas,
+    total: lineas.reduce((s, l) => s + (l.subtotal ?? 0), 0) + piezas.reduce((s, p) => s + (p.subtotal ?? 0), 0),
+    completo: lineas.every((l) => l.subtotal !== null) && piezas.every((p) => p.costeo?.completo === true)
   };
 }
 
-/** Null when the product has no lines yet — "not costed" is not the same as costing $0. */
+/** Null when the product has no lines nor pieces yet — "not costed" is not the same as costing $0. */
 export function costeoDe(slug: string): Costeo | null {
-  const filas = getDb()
-    .prepare(`${SELECT_LINEAS} WHERE l.slug = ? ORDER BY l.id`)
-    .all(slug) as Omit<Linea, 'subtotal'>[];
-  return filas.length ? armar(filas) : null;
+  return todosLosCosteos().get(slug) ?? null;
 }
 
+/**
+ * Every product's costing: its own supply lines plus, for a set, each piece's
+ * costing times how many it takes. Pieces are costed once and reused.
+ */
 export function todosLosCosteos(): Map<string, Costeo> {
   const filas = getDb().prepare(`${SELECT_LINEAS} ORDER BY l.slug, l.id`).all() as Omit<Linea, 'subtotal'>[];
   const porSlug = new Map<string, Omit<Linea, 'subtotal'>[]>();
   for (const f of filas) porSlug.set(f.slug, [...(porSlug.get(f.slug) ?? []), f]);
-  return new Map([...porSlug].map(([slug, lineas]) => [slug, armar(lineas)]));
+  const piezas = todasLasPiezas();
+  const hechos = new Map<string, Costeo | null>();
+
+  const costear = (slug: string, camino: Set<string>): Costeo | null => {
+    if (hechos.has(slug)) return hechos.get(slug)!;
+    const propias = porSlug.get(slug) ?? [];
+    const suyas = piezas.get(slug) ?? [];
+    let costeo: Costeo | null = null;
+    if (propias.length || suyas.length) {
+      const conCosto = suyas.map((p): CostoPieza => {
+        // sets.ts refuses a cycle; this only keeps a row written by hand from looping.
+        const c = camino.has(p.slug) ? null : costear(p.slug, new Set([...camino, p.slug]));
+        return { ...p, costeo: c, subtotal: c ? c.total * p.cantidad : null };
+      });
+      costeo = armar(propias, conCosto);
+    }
+    hechos.set(slug, costeo);
+    return costeo;
+  };
+
+  const out = new Map<string, Costeo>();
+  for (const slug of new Set([...porSlug.keys(), ...piezas.keys()])) {
+    const c = costear(slug, new Set([slug]));
+    if (c) out.set(slug, c);
+  }
+  return out;
 }
 
 const MXN = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });

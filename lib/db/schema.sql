@@ -412,3 +412,14 @@ CREATE TABLE IF NOT EXISTS micho_modelo_medidas (
   z REAL,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Micho Store: productos que se forman de otros (un set, una pareja). Su costo suma
+-- el de sus piezas y venderlo descuenta cada pieza del stock. variante fija la de la
+-- pieza (un color); NULL = se elige al vender.
+CREATE TABLE IF NOT EXISTS micho_producto_piezas (
+  slug TEXT NOT NULL,
+  pieza_slug TEXT NOT NULL,
+  cantidad INTEGER NOT NULL DEFAULT 1,
+  variante TEXT,
+  PRIMARY KEY (slug, pieza_slug)
+);

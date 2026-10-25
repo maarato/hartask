@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { addNote, createTask, setTaskStatus, updateTask } from '@/lib/hartask/repositories/tasks';
 import { isTaskStatus } from '@/lib/hartask/types';
 import { detalleProducto, listarProductos } from '@/lib/micho/catalogo';
@@ -9,6 +10,7 @@ import { asegurarFicha, CATEGORIA } from '@/lib/micho/fichas';
 import { fijarHolguraCaja, guardarMedidasEscritas, usarCaja } from '@/lib/micho/medidas';
 import { claveArchivo, marcarArchivo } from '@/lib/micho/modelos';
 import { fijarEnvio, fijarPrecio, guardarPaquete } from '@/lib/micho/precios';
+import { ponerPieza, quitarPieza } from '@/lib/micho/sets';
 
 function text(formData: FormData, field: string): string | null {
   const value = formData.get(field);
@@ -170,4 +172,33 @@ export async function marcarArchivoAction(formData: FormData): Promise<void> {
   if (!slug || !archivo || !p?.archivos.some((a) => claveArchivo(a) === archivo)) return;
   marcarArchivo(slug, archivo, { rol: text(formData, 'rol'), nota: text(formData, 'nota') });
   refrescar();
+}
+
+/**
+ * A product this one is made of (a set, a pair). Both must be in the catalogue;
+ * one that would make a product its own piece is refused, with the reason on the page.
+ */
+export async function ponerPiezaAction(formData: FormData): Promise<void> {
+  const slug = text(formData, 'slug');
+  const pieza = text(formData, 'pieza');
+  const productos = listarProductos();
+  if (!slug || !pieza || !productos.some((p) => p.slug === slug) || !productos.some((p) => p.slug === pieza)) return;
+  let aviso: string | null = null;
+  try {
+    ponerPieza(slug, { slug: pieza, cantidad: numero(formData, 'cantidad'), variante: text(formData, 'variante') });
+  } catch (e) {
+    aviso = e instanceof Error ? e.message : String(e);
+  }
+  refrescar();
+  revalidatePath('/calculadora');
+  if (aviso) redirect(`/productos/${slug}?aviso=${encodeURIComponent(aviso)}#costo`);
+}
+
+export async function quitarPiezaAction(formData: FormData): Promise<void> {
+  const slug = text(formData, 'slug');
+  const pieza = text(formData, 'pieza');
+  if (!slug || !pieza) return;
+  quitarPieza(slug, pieza);
+  refrescar();
+  revalidatePath('/calculadora');
 }

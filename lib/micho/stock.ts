@@ -1,5 +1,6 @@
 import { getDb } from '@/lib/db/client';
 import { costeoDe, NOMBRE_INSUMO_SQL, tieneStock } from '@/lib/micho/costos';
+import { type Pieza, piezasDe } from '@/lib/micho/sets';
 
 /**
  * What is on the shelf: materials by supply and colour, finished products by
@@ -188,6 +189,63 @@ export function fabricar(
   })();
   return listarStockMateriales().filter(
     (s) => s.cantidad < 0 && tocados.some((t) => t.insumo_id === s.insumo_id && t.color === s.color)
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sets: no stock of their own, they are put together from their pieces
+// ---------------------------------------------------------------------------
+
+export type Disponibles = {
+  /** Whole sets the pieces on the shelf add up to. */
+  total: number;
+  porPieza: { slug: string; hay: number; alcanzan: number }[];
+};
+
+/**
+ * How many of a set can be put together from the stock of its pieces. A piece
+ * with a fixed variant counts only that variant; otherwise every variant
+ * counts, since the sale picks one. Null when the product has no pieces.
+ */
+export function disponiblesSet(
+  piezas: Pieza[],
+  stock: Map<string, { total: number; variantes: StockProducto[] }> = stockPorProducto()
+): Disponibles | null {
+  if (!piezas.length) return null;
+  const porPieza = piezas.map((p) => {
+    const s = stock.get(p.slug);
+    const hay =
+      p.variante !== null ? (s?.variantes.find((v) => v.variante === limpio(p.variante))?.cantidad ?? 0) : (s?.total ?? 0);
+    return { slug: p.slug, hay, alcanzan: Math.max(0, Math.floor(hay / p.cantidad)) };
+  });
+  return { total: Math.min(...porPieza.map((p) => p.alcanzan)), porPieza };
+}
+
+/**
+ * Sells `n` of a set: each piece comes off the shelf, its quantity × n, from
+ * its fixed variant or the one chosen for this sale, and is recorded as a sale
+ * of that piece naming the set. Returns the pieces left negative, so the page
+ * can say what was not actually there.
+ */
+export function venderSet(
+  slug: string,
+  nombre: string,
+  n: number,
+  elegidas: Map<string, string | null>,
+  nota?: string | null
+): StockProducto[] {
+  const piezas = piezasDe(slug);
+  if (!piezas.length) throw new Error('Ese producto no se forma de otros');
+  const tocados: { slug: string; variante: string }[] = [];
+  getDb().transaction(() => {
+    for (const p of piezas) {
+      const variante = p.variante ?? elegidas.get(p.slug) ?? null;
+      moverProducto(p.slug, variante, -p.cantidad * n, 'venta', [`set: ${nombre}`, nota].filter(Boolean).join(' · '));
+      tocados.push({ slug: p.slug, variante: limpio(variante) });
+    }
+  })();
+  return listarStockProductos().filter(
+    (s) => s.cantidad < 0 && tocados.some((t) => t.slug === s.slug && t.variante === s.variante)
   );
 }
 

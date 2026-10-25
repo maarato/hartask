@@ -34,11 +34,13 @@ import {
   precioSugerido,
   preciosDe
 } from '@/lib/micho/precios';
-import { movimientos, stockPorProducto } from '@/lib/micho/stock';
-import { fabricarAction, salidaProductoAction } from '../../stock/actions';
+import { disponiblesSet, movimientos, stockPorProducto } from '@/lib/micho/stock';
+import { fabricarAction, salidaProductoAction, venderSetAction } from '../../stock/actions';
 import {
   agregarHallazgoAction,
   agregarInsumoProductoAction,
+  ponerPiezaAction,
+  quitarPiezaAction,
   fijarPrecioAction,
   agregarTareaAction,
   cambiarEstadoTareaAction,
@@ -51,7 +53,7 @@ import {
   quitarInsumoProductoAction,
   usarCajaAction
 } from './actions';
-import { detalleProducto } from '@/lib/micho/catalogo';
+import { detalleProducto, ESTADOS, listarProductos } from '@/lib/micho/catalogo';
 
 export const dynamic = 'force-dynamic';
 
@@ -136,17 +138,23 @@ export default async function ProductoPage({
   searchParams
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ faltan?: string }>;
+  searchParams: Promise<{ faltan?: string; aviso?: string; vendido?: string }>;
 }) {
   const { slug } = await params;
-  const { faltan } = await searchParams;
+  const { faltan, aviso, vendido } = await searchParams;
   const p = detalleProducto(slug);
   if (!p) notFound();
 
   const ficha = obtenerFicha(slug);
   const costeo = costeoDe(slug);
   const insumos = listarInsumos();
-  const stock = stockPorProducto().get(slug);
+  const todoElStock = stockPorProducto();
+  const stock = todoElStock.get(slug);
+  // A set: the products it is made of, how many of it they make, and the rest of the catalogue to pick from.
+  const piezasSet = costeo?.piezas ?? [];
+  const disponibles = disponiblesSet(piezasSet, todoElStock);
+  const otros = listarProductos().filter((x) => x.slug && x.slug !== slug);
+  const nombres = new Map(otros.map((x) => [x.slug!, x.nombre]));
   const canales = listarCanales();
   const precios = preciosDe(slug);
   const envios = enviosDe(slug);
@@ -229,13 +237,18 @@ export default async function ProductoPage({
                     ? 'sin costeo'
                     : !costeo.completo
                       ? 'incompleto'
-                      : `${costeo.lineas.length} ${costeo.lineas.length === 1 ? 'insumo' : 'insumos'}`}
+                      : [
+                          costeo.piezas.length ? `${costeo.piezas.length} ${costeo.piezas.length === 1 ? 'producto' : 'productos'}` : '',
+                          costeo.lineas.length ? `${costeo.lineas.length} ${costeo.lineas.length === 1 ? 'insumo' : 'insumos'}` : ''
+                        ]
+                          .filter(Boolean)
+                          .join(' + ')}
                 </span>
               </a>
               <a href="#stock" className="cifra">
                 <span className="muted small">Stock</span>
-                <strong>{stock?.total ?? 0} pz</strong>
-                <span className="muted small">listas</span>
+                <strong>{disponibles ? disponibles.total : stock?.total ?? 0} pz</strong>
+                <span className="muted small">{disponibles ? 'se pueden armar' : 'listas'}</span>
               </a>
               <a href="#modelos" className="cifra">
                 <span className="muted small">Archivos</span>
@@ -492,6 +505,47 @@ export default async function ProductoPage({
                 </tr>
               </thead>
               <tbody>
+                {piezasSet.length
+                  ? [
+                      <tr key="g-piezas" className="grupo-insumos">
+                        <td colSpan={4}>Productos que lo forman</td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {pesos(piezasSet.reduce((t, x) => t + (x.subtotal ?? 0), 0))}
+                        </td>
+                        <td />
+                      </tr>,
+                      ...piezasSet.map((x) => (
+                        <tr key={`p-${x.slug}`}>
+                          <td>
+                            <Link href={`/productos/${x.slug}`} className="task-link">
+                              {nombres.get(x.slug) ?? x.slug}
+                            </Link>
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{x.cantidad} pz</td>
+                          <td>{x.variante ? <Color nombre={x.variante} /> : <span className="muted small">al vender</span>}</td>
+                          <td className="muted" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            {x.costeo ? (
+                              `${pesos(x.costeo.total)} / pz${x.costeo.completo ? '' : ' (incompleto)'}`
+                            ) : (
+                              <Link href={`/productos/${x.slug}#costo`} className="blocked small">
+                                sin costeo
+                              </Link>
+                            )}
+                          </td>
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{x.subtotal === null ? '—' : pesos(x.subtotal)}</td>
+                          <td style={{ textAlign: 'right' }}>
+                            <form action={quitarPiezaAction}>
+                              <input type="hidden" name="slug" value={slug} />
+                              <input type="hidden" name="pieza" value={x.slug} />
+                              <button type="submit" className="mini" aria-label={`Quitar ${nombres.get(x.slug) ?? x.slug}`}>
+                                Quitar
+                              </button>
+                            </form>
+                          </td>
+                        </tr>
+                      ))
+                    ]
+                  : null}
                 {BLOQUES.map(({ titulo, tipos }) => {
                   const lineas = costeo.lineas.filter((l) => tipos.includes(l.tipo));
                   if (!lineas.length) return null;
@@ -590,6 +644,38 @@ export default async function ProductoPage({
             Primero da de alta tus insumos en <Link href="/insumos" className="task-link">Insumos</Link>.
           </p>
         )}
+        {aviso ? <p className="blocked small" style={{ margin: 0 }}>No se agregó: {aviso}.</p> : null}
+        <details open={piezasSet.length > 0}>
+          <summary className="small muted">
+            {piezasSet.length ? 'Agregar otro producto que lo forma' : '¿Se forma de otros productos? (set, pareja…)'}
+          </summary>
+          <form action={ponerPiezaAction} className="row form" style={{ marginTop: 8 }}>
+            <input type="hidden" name="slug" value={slug} />
+            <select name="pieza" required defaultValue="" style={{ flex: '1 1 220px' }} aria-label="Producto que lo forma">
+              <option value="" disabled>
+                Producto…
+              </option>
+              {ESTADOS.map((estado) => (
+                <optgroup key={estado} label={estado}>
+                  {otros
+                    .filter((x) => x.estado === estado)
+                    .map((x) => (
+                      <option key={x.slug} value={x.slug!}>
+                        {x.nombre}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </select>
+            <input name="cantidad" inputMode="numeric" defaultValue="1" aria-label="Cuántos lleva" style={{ flex: '0 1 70px' }} />
+            <input name="variante" list="colores" placeholder="Variante fija (opcional)" style={{ flex: '0 1 180px' }} />
+            <button type="submit">Agregar</button>
+          </form>
+          <span className="muted small">
+            Su costo se suma al de este producto, y al vender este se descuenta del stock de cada pieza. Sin variante fija
+            (un color), se elige al vender.
+          </span>
+        </details>
         <span className="muted small">
           Por pieza: si una hoja de MDF rinde 2 piezas, pon 0.5 hojas; las horas de máquina en horas (30 min = 0.5). ¿Falta
           la caja o la electrónica? Dalas de alta en <Link href="/insumos" className="task-link">Insumos</Link> como
@@ -824,7 +910,9 @@ export default async function ProductoPage({
       <section className="card stack" id="stock">
         <header className="section-head">
           <h2>Stock</h2>
-          <span className="badge stock">{stock?.total ?? 0} listas</span>
+          <span className="badge stock">
+            {disponibles ? `${disponibles.total} se pueden armar` : `${stock?.total ?? 0} listas`}
+          </span>
           <Link href="/stock" className="muted small" style={{ marginLeft: 'auto' }}>
             Todo el stock →
           </Link>
@@ -837,6 +925,61 @@ export default async function ProductoPage({
             </Link>
             .
           </p>
+        ) : null}
+        {vendido ? (
+          <p className="blocked small" style={{ margin: 0 }}>
+            Se vendió, pero no había suficientes: {vendido} quedó en negativo. Ajusta el conteo en{' '}
+            <Link href="/stock" className="task-link">
+              Stock
+            </Link>
+            .
+          </p>
+        ) : null}
+        {disponibles ? (
+          <>
+            <p className="small" style={{ margin: 0 }}>
+              Se arma con sus piezas: con lo que hay alcanzan <strong>{disponibles.total}</strong>.{' '}
+              <span className="muted">
+                {disponibles.porPieza
+                  .map((d, i) => `${nombres.get(d.slug) ?? d.slug}${piezasSet[i].variante ? ` ${piezasSet[i].variante}` : ''}: ${d.hay}`)
+                  .join(' · ')}
+              </span>
+            </p>
+            <form action={venderSetAction} className="row form" style={{ marginTop: 0 }}>
+              <input type="hidden" name="slug" value={slug} />
+              <input name="piezas" inputMode="numeric" placeholder="Sets" required aria-label="Sets vendidos" style={{ flex: '0 1 80px' }} />
+              {piezasSet
+                .filter((x) => !x.variante)
+                .map((x) => {
+                  const variantes = todoElStock.get(x.slug)?.variantes.filter((v) => v.cantidad > 0) ?? [];
+                  const masSurtida = [...variantes].sort((a, b) => b.cantidad - a.cantidad)[0]?.variante ?? '';
+                  return (
+                    <select
+                      key={x.slug}
+                      name={`variante:${x.slug}`}
+                      defaultValue={masSurtida}
+                      aria-label={`Variante de ${nombres.get(x.slug) ?? x.slug}`}
+                      style={{ flex: '1 1 180px' }}
+                    >
+                      {variantes.map((v) => (
+                        <option key={v.variante} value={v.variante}>
+                          {nombres.get(x.slug) ?? x.slug}: {v.variante || 'sin variante'} ({v.cantidad})
+                        </option>
+                      ))}
+                      {variantes.some((v) => v.variante === '') ? null : (
+                        <option value="">{nombres.get(x.slug) ?? x.slug}: sin variante</option>
+                      )}
+                    </select>
+                  );
+                })}
+              <input name="nota" placeholder="Nota (canal, cliente…)" style={{ flex: '1 1 160px' }} />
+              <button type="submit">Vendí</button>
+            </form>
+            <span className="muted small">
+              Un set no tiene stock propio: al venderlo se descuenta cada pieza. Para tener más, registra lo que fabriques
+              en la ficha de cada pieza.
+            </span>
+          </>
         ) : null}
         {stock?.variantes.some((v) => v.cantidad !== 0) ? (
           <ul className="linked-list">
@@ -858,6 +1001,8 @@ export default async function ProductoPage({
               ))}
           </ul>
         ) : null}
+        {disponibles ? null : (
+        <>
         <form action={fabricarAction} className="row form" style={{ marginTop: 0 }}>
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="volver" value={`/productos/${slug}`} />
@@ -871,6 +1016,8 @@ export default async function ProductoPage({
         {!costeo ? (
           <span className="muted small">Sin costeo no hay materiales que descontar: se suman solo las piezas.</span>
         ) : null}
+        </>
+        )}
         {movs.length ? (
           <details>
             <summary className="small muted">Últimos movimientos</summary>

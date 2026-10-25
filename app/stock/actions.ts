@@ -10,6 +10,7 @@ import {
   MOTIVOS,
   moverMaterial,
   moverProducto,
+  venderSet,
   quitarStockMaterial,
   type Motivo
 } from '@/lib/micho/stock';
@@ -102,4 +103,28 @@ export async function fijarProductoAction(formData: FormData): Promise<void> {
   if (!productoValido(slug) || cant === null || cant < 0 || !Number.isInteger(cant)) return;
   fijarProducto(slug, text(formData, 'variante'), cant);
   refrescar();
+}
+
+/**
+ * Sells a set: each piece comes off the stock, from its fixed variant or the
+ * one picked for it in the form (`variante:<slug>`). What was not there comes
+ * back to the product page.
+ */
+export async function venderSetAction(formData: FormData): Promise<void> {
+  const slug = text(formData, 'slug');
+  const n = numero(formData, 'piezas');
+  const productos = listarProductos();
+  const producto = productos.find((p) => p.slug === slug);
+  if (!slug || !producto || !n || n <= 0 || !Number.isInteger(n)) return;
+  const elegidas = new Map<string, string | null>();
+  for (const [k, v] of formData.entries()) {
+    if (k.startsWith('variante:') && typeof v === 'string') elegidas.set(k.slice('variante:'.length), v.trim() || null);
+  }
+  const negativos = venderSet(slug, producto.nombre, n, elegidas, text(formData, 'nota'));
+  refrescar();
+  if (negativos.length) {
+    const nombres = new Map(productos.map((p) => [p.slug, p.nombre]));
+    const lista = negativos.map((s) => `${nombres.get(s.slug) ?? s.slug}${s.variante ? ` ${s.variante}` : ''}`).join(', ');
+    redirect(`/productos/${slug}?vendido=${encodeURIComponent(lista)}#stock`);
+  }
 }
