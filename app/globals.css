@@ -277,6 +277,22 @@ button.mini { padding:3px 9px; font-size:12px; border-radius:7px; }
   .fila-foto { width:80px; }
   .fila-tareas { grid-column:1 / -1; border-left:0; padding-left:0; border-top:1px solid #1e242c; padding-top:10px; }
 }
+/* Pendientes: one compact line per unfinished product and the task that comes next. */
+.pendiente { display:grid; grid-template-columns:48px minmax(0,260px) minmax(0,1fr) auto; gap:14px; padding:10px 12px; align-items:center; }
+.pendiente-foto { width:48px; aspect-ratio:1; object-fit:cover; border-radius:8px; background:#0e1216; }
+.pendiente-producto { gap:4px; min-width:0; }
+.pendiente-sigue { gap:4px; min-width:0; }
+.pendiente-tarea { font-weight:600; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pendiente-tarea:hover { color:#9dbaff; }
+.pendiente-solo { white-space:normal; font-weight:500; color:#c3cad4; }
+.pendiente-mas { white-space:nowrap; }
+.pendiente-mas:hover { color:#9dbaff; }
+@media (max-width: 760px) {
+  .pendiente { grid-template-columns:48px minmax(0,1fr); }
+  .pendiente-sigue { grid-column:1 / -1; }
+  .pendiente-mas { grid-column:1 / -1; }
+}
+
 /* With the Micho Store tabs the bar no longer fits a phone, nor a narrow
    window: it scrolls inside itself instead of pushing the page sideways. */
 .tab span { white-space:nowrap; }
