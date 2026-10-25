@@ -8,6 +8,20 @@ import { CLOSED_STATUSES, TASK_STATUSES, type TaskStatus } from '@/lib/hartask/t
 import { Visor3D } from '@/components/visor-3d';
 import { cantidad, costeoDe, listarInsumos, nombreInsumo, pesos, type TipoInsumo, TIPOS_INSUMO } from '@/lib/micho/costos';
 import { obtenerFicha } from '@/lib/micho/fichas';
+import {
+  cajaSugerida,
+  cajasQueQuedan,
+  cabe,
+  conHolgura,
+  formatoMedidas,
+  holguraCaja,
+  leerMedidas,
+  listarCajas,
+  medidasDeModelo,
+  medidasDelProducto,
+  medidasEscritas,
+  type Pieza
+} from '@/lib/micho/medidas';
 import { agrupar, marcasDe, ROLES, seVeEn3D } from '@/lib/micho/modelos';
 import {
   canalCompleto,
@@ -28,11 +42,14 @@ import {
   fijarPrecioAction,
   agregarTareaAction,
   cambiarEstadoTareaAction,
+  fijarHolguraAction,
   guardarAvanceAction,
   guardarInfoAction,
+  guardarMedidasProductoAction,
   guardarPaqueteAction,
   marcarArchivoAction,
-  quitarInsumoProductoAction
+  quitarInsumoProductoAction,
+  usarCajaAction
 } from './actions';
 import { detalleProducto } from '@/lib/micho/catalogo';
 
@@ -138,6 +155,25 @@ export default async function ProductoPage({
   const grupos = agrupar(p.archivos, marcasDe(slug));
   const seFabrican = grupos.flatMap(([, l]) => l).filter((a) => a.rol === 'Se fabrica').length;
   const cajas = costeo?.lineas.filter((l) => l.tipo === 'Empaque').map((l) => l.insumo) ?? [];
+
+  // The box: the product's size from what was written, its name or its models
+  // (what gets made, or its only model while nothing is marked).
+  const modelos3D = grupos.flatMap(([, l]) => l).filter((a) => seVeEn3D(a.ext));
+  const marcados = modelos3D.filter((a) => a.rol === 'Se fabrica');
+  const aMedir = marcados.length ? marcados : modelos3D.length === 1 ? modelos3D : [];
+  const medidasArchivo = new Map(aMedir.map((a) => [a.clave, medidasDeModelo(a)]));
+  const piezas: Pieza[] = aMedir.flatMap((a) => {
+    const m = medidasArchivo.get(a.clave);
+    return m ? [{ nombre: a.clave, medidas: m }] : [];
+  });
+  const escritas = medidasEscritas(slug);
+  const delProducto = medidasDelProducto({ escritas, nombre: p.nombre, piezas });
+  const holgura = holguraCaja();
+  const todasCajas = listarCajas();
+  const quedan = delProducto ? cajasQueQuedan(delProducto.medidas, todasCajas, holgura) : [];
+  const sugerida = cajaSugerida(quedan);
+  const cajaActual = todasCajas.find((c) => costeo?.lineas.some((l) => l.insumo_id === c.insumo_id)) ?? null;
+  const solo3mf = !modelos3D.length && p.archivos.some((a) => a.ext === '.3mf');
   const movs = movimientos({ slug, limite: 10 });
   const abiertas = ficha?.subtareas.filter((t) => !CLOSED_STATUSES.includes(t.status)) ?? [];
   const cerradas = ficha?.subtareas.filter((t) => CLOSED_STATUSES.includes(t.status)) ?? [];
@@ -393,6 +429,7 @@ export default async function ProductoPage({
                       ) : null}
                       <span className="muted small">
                         {TIPOS[a.ext] ?? a.ext.replace('.', '').toUpperCase()} · {tamano(a.bytes)}
+                        {medidasArchivo.get(a.clave) ? ` · ${formatoMedidas(medidasArchivo.get(a.clave)!)}` : ''}
                       </span>
                     </div>
                     {a.nota ? <span className="small">{a.nota}</span> : null}
@@ -568,6 +605,105 @@ export default async function ProductoPage({
             Canales y comisiones →
           </Link>
         </header>
+        <div className="stack" id="caja" style={{ gap: 6 }}>
+          <h3 className="calc-sub">Caja</h3>
+          <form action={guardarMedidasProductoAction} className="row" style={{ margin: 0 }}>
+            <input type="hidden" name="slug" value={slug} />
+            <span className="muted small">Producto sin empacar</span>
+            <input
+              name="medidas"
+              defaultValue={escritas ?? ''}
+              placeholder={delProducto && delProducto.origen !== 'escritas' ? formatoMedidas(delProducto.medidas) : 'ej. 8×8×12 cm'}
+              aria-label="Medidas del producto sin empacar"
+              style={{ flex: '1 1 160px' }}
+            />
+            <button type="submit" className="mini">
+              Guardar
+            </button>
+          </form>
+          <span className="muted small">
+            {escritas && !leerMedidas(escritas)
+              ? `No entendí “${escritas}”: escríbelas como 8×8×12 cm (o en mm). `
+              : null}
+            {!delProducto
+              ? solo3mf
+                ? 'Los .3mf todavía no se miden: escribe las medidas o guarda el STL en su carpeta para sugerir la caja.'
+                : modelos3D.length > 1
+                  ? 'Marca como “Se fabrica” los STL/OBJ que se imprimen, o escribe las medidas, para sugerir la caja.'
+                  : 'Escribe sus medidas, o guarda su STL en la carpeta, para sugerir la caja.'
+              : delProducto.origen === 'escritas'
+                ? `${formatoMedidas(delProducto.medidas)}, escritas a mano: mandan sobre el nombre y los modelos.`
+                : delProducto.origen === 'nombre'
+                  ? `${formatoMedidas(delProducto.medidas)}, del nombre del producto. Si no son las del producto armado, escribe las buenas.`
+                  : delProducto.origen === 'modelo'
+                    ? `${formatoMedidas(delProducto.medidas)}, del modelo ${piezas[0].nombre}.`
+                    : `${formatoMedidas(delProducto.medidas)}: sus ${piezas.length} piezas acostadas una sobre otra (${piezas
+                        .map((pz) => `${pz.nombre.split('/').pop()} ${formatoMedidas(pz.medidas)}`)
+                        .join(', ')}). Si va armado, escribe sus medidas.`}
+          </span>
+          {delProducto && !todasCajas.length ? (
+            <p className="small" style={{ margin: 0 }}>
+              Da de alta tus cajas en <Link href="/insumos" className="task-link">Insumos</Link> como Empaque, con sus
+              medidas en el nombre (ej. “Caja 30×30×15 cm”).
+            </p>
+          ) : null}
+          {delProducto && todasCajas.length && !quedan.length ? (
+            <p className="small blocked" style={{ margin: 0 }}>
+              No cabe en ninguna de tus cajas: necesita una de al menos{' '}
+              {formatoMedidas(conHolgura(delProducto.medidas, holgura))} por dentro.
+            </p>
+          ) : null}
+          {quedan.length ? (
+            <ul className="sin-vinetas stack" style={{ gap: 4 }}>
+              {quedan.slice(0, 4).map((c) => (
+                <li key={c.insumo_id} className="row small" style={{ margin: 0, gap: 6 }}>
+                  {c === sugerida ? (
+                    <span className="badge" data-rol="Se fabrica">
+                      sugerida
+                    </span>
+                  ) : null}
+                  <span>{c.nombre}</span>
+                  <span className={(c.stock ?? 0) > 0 ? 'muted' : 'margen-bajo'}>
+                    · {c.stock === null ? 'sin stock registrado' : `${c.stock} en stock`}
+                  </span>
+                  {cajaActual?.insumo_id === c.insumo_id ? (
+                    <span className="badge">la que usa</span>
+                  ) : (
+                    <form action={usarCajaAction}>
+                      <input type="hidden" name="slug" value={slug} />
+                      <input type="hidden" name="insumo_id" value={c.insumo_id} />
+                      <button type="submit" className="mini">
+                        Usar esta
+                      </button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {delProducto && cajaActual && !cabe(delProducto.medidas, cajaActual.medidas, holgura) ? (
+            <p className="small margen-bajo" style={{ margin: 0 }}>
+              Ojo: con {holgura} cm por lado no cabe en {cajaActual.nombre}, la que tiene en “Lo que lleva”.
+            </p>
+          ) : null}
+          <details className="mini-details">
+            <summary className="small muted">
+              Deja {holgura} cm por lado para el relleno · cambiar
+            </summary>
+            <form action={fijarHolguraAction} className="row" style={{ margin: 0 }}>
+              <label className="row campo-num">
+                <input name="holgura" inputMode="decimal" defaultValue={holgura} aria-label="Holgura por lado en cm" />
+                <span className="muted small">cm por lado, para todos los productos</span>
+              </label>
+              <button type="submit" className="mini">
+                Guardar
+              </button>
+            </form>
+          </details>
+          <span className="muted small">
+            “Usar esta” pone la caja en “Lo que lleva” (en lugar de otra caja) y sus medidas en el paquete.
+          </span>
+        </div>
         <form action={guardarPaqueteAction} className="row" style={{ margin: 0 }}>
           <input type="hidden" name="slug" value={slug} />
           <span className="muted small">Paquete</span>

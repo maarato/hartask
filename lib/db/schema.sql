@@ -391,3 +391,24 @@ CREATE TABLE IF NOT EXISTS micho_producto_paquetes (
   medidas TEXT,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Las medidas del producto sin empacar, cuando se escriben a mano: mandan sobre
+-- las de su nombre y las de sus modelos para elegir su caja.
+CREATE TABLE IF NOT EXISTS micho_producto_medidas (
+  slug TEXT PRIMARY KEY,
+  medidas TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Medidas (cm) de cada modelo STL/OBJ, para no leer el archivo en cada visita.
+-- Valen mientras el archivo tenga el mismo tamaño y fecha; NULL = no se pudo
+-- leer como modelo.
+CREATE TABLE IF NOT EXISTS micho_modelo_medidas (
+  ruta TEXT PRIMARY KEY,
+  bytes INTEGER NOT NULL,
+  mtime_ms REAL NOT NULL,
+  x REAL,
+  y REAL,
+  z REAL,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

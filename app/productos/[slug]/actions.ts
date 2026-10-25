@@ -6,6 +6,7 @@ import { isTaskStatus } from '@/lib/hartask/types';
 import { detalleProducto, listarProductos } from '@/lib/micho/catalogo';
 import { agregarLinea, borrarLinea } from '@/lib/micho/costos';
 import { asegurarFicha, CATEGORIA } from '@/lib/micho/fichas';
+import { fijarHolguraCaja, guardarMedidasEscritas, usarCaja } from '@/lib/micho/medidas';
 import { claveArchivo, marcarArchivo } from '@/lib/micho/modelos';
 import { fijarEnvio, fijarPrecio, guardarPaquete } from '@/lib/micho/precios';
 
@@ -132,6 +133,32 @@ export async function guardarPaqueteAction(formData: FormData): Promise<void> {
   if (!slug || !listarProductos().some((p) => p.slug === slug)) return;
   const peso = numero(formData, 'peso_g');
   guardarPaquete(slug, { peso_g: peso !== null && peso > 0 ? peso : null, medidas: text(formData, 'medidas') });
+  refrescar();
+}
+
+/** The product's own size, unpacked; a blank field goes back to its name or its models. */
+export async function guardarMedidasProductoAction(formData: FormData): Promise<void> {
+  const slug = text(formData, 'slug');
+  if (!slug || !listarProductos().some((p) => p.slug === slug)) return;
+  guardarMedidasEscritas(slug, text(formData, 'medidas'));
+  refrescar();
+}
+
+/** The box goes into what the product takes, and its size becomes the package's. */
+export async function usarCajaAction(formData: FormData): Promise<void> {
+  const slug = text(formData, 'slug');
+  const insumoId = numero(formData, 'insumo_id');
+  if (!slug || !insumoId || !listarProductos().some((p) => p.slug === slug)) return;
+  usarCaja(slug, insumoId);
+  refrescar();
+  revalidatePath('/calculadora');
+}
+
+/** Room on every side of a product inside its box, the same for every product. */
+export async function fijarHolguraAction(formData: FormData): Promise<void> {
+  const cm = numero(formData, 'holgura');
+  if (cm === null || cm < 0 || cm > 20) return;
+  fijarHolguraCaja(cm);
   refrescar();
 }
 

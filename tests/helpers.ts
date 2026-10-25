@@ -13,6 +13,8 @@ export function resetDb(): void {
     DELETE FROM micho_precios;
     DELETE FROM micho_producto_envios;
     DELETE FROM micho_producto_paquetes;
+    DELETE FROM micho_producto_medidas;
+    DELETE FROM micho_modelo_medidas;
     DELETE FROM micho_producto_archivos;
     DELETE FROM micho_canales;
     DELETE FROM micho_config;
