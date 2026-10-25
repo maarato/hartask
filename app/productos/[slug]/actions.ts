@@ -3,10 +3,11 @@
 import { revalidatePath } from 'next/cache';
 import { addNote, createTask, setTaskStatus, updateTask } from '@/lib/hartask/repositories/tasks';
 import { isTaskStatus } from '@/lib/hartask/types';
-import { listarProductos } from '@/lib/micho/catalogo';
+import { detalleProducto, listarProductos } from '@/lib/micho/catalogo';
 import { agregarLinea, borrarLinea } from '@/lib/micho/costos';
 import { asegurarFicha, CATEGORIA } from '@/lib/micho/fichas';
-import { fijarPrecio } from '@/lib/micho/precios';
+import { claveArchivo, marcarArchivo } from '@/lib/micho/modelos';
+import { fijarEnvio, fijarPrecio, guardarPaquete } from '@/lib/micho/precios';
 
 function text(formData: FormData, field: string): string | null {
   const value = formData.get(field);
@@ -118,5 +119,28 @@ export async function fijarPrecioAction(formData: FormData): Promise<void> {
   if (!slug || !canalId || !listarProductos().some((p) => p.slug === slug)) return;
   const precio = numero(formData, 'precio');
   fijarPrecio(slug, canalId, precio !== null && precio > 0 ? precio : null);
+  // Blank: the channel's usual shipping applies. 0 is a real answer (the buyer pays).
+  const envio = numero(formData, 'envio');
+  fijarEnvio(slug, canalId, envio !== null && envio >= 0 ? envio : null);
+  refrescar();
+  revalidatePath('/calculadora');
+}
+
+/** The packed product's weight and size, to look its shipping up on each channel. */
+export async function guardarPaqueteAction(formData: FormData): Promise<void> {
+  const slug = text(formData, 'slug');
+  if (!slug || !listarProductos().some((p) => p.slug === slug)) return;
+  const peso = numero(formData, 'peso_g');
+  guardarPaquete(slug, { peso_g: peso !== null && peso > 0 ? peso : null, medidas: text(formData, 'medidas') });
+  refrescar();
+}
+
+/** What a file of the product is; only files that are in its folder can be marked. */
+export async function marcarArchivoAction(formData: FormData): Promise<void> {
+  const slug = text(formData, 'slug');
+  const archivo = text(formData, 'archivo');
+  const p = slug ? detalleProducto(slug) : null;
+  if (!slug || !archivo || !p?.archivos.some((a) => claveArchivo(a) === archivo)) return;
+  marcarArchivo(slug, archivo, { rol: text(formData, 'rol'), nota: text(formData, 'nota') });
   refrescar();
 }

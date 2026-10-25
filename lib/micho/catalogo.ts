@@ -1,11 +1,12 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { projectRootPath } from '@/lib/hartask/config';
 
 /**
  * Micho Store keeps its catalogue in `_docs/PRODUCTOS.md` (one markdown table
- * per state) and one folder per product. This module reads both, read-only:
- * the markdown stays the source of truth and the page only shows it.
+ * per state) and one folder per product. This module reads both; the only
+ * thing it writes is a new product, as one more row in its state's table and
+ * its folder. The markdown stays the source of truth.
  */
 
 export const ESTADOS = ['Listo', 'Por validar', 'Prototipo'] as const;
@@ -294,4 +295,138 @@ export function detalleProducto(slug: string): DetalleProducto | null {
     archivos: todos.filter((a) => !IMAGENES.has(a.ext)),
     truncado
   };
+}
+
+// ---------------------------------------------------------------------------
+// A new product
+// ---------------------------------------------------------------------------
+
+/** Each state's folder, which is also its section heading in PRODUCTOS.md. */
+export const CARPETA_ESTADO: Record<Estado, string> = {
+  Listo: '1 Listos',
+  'Por validar': '2 Por validar',
+  Prototipo: '3 Prototipos'
+};
+
+/** Category folders already in use under the states ("3D", "Laser"...), for a new product to go in. */
+export function carpetasDeCategoria(): string[] {
+  const nombres = new Set<string>();
+  for (const estado of Object.values(CARPETA_ESTADO)) {
+    for (const dir of subcarpetas(join(projectRootPath(), estado))) nombres.add(basename(dir));
+  }
+  return [...nombres].sort((a, b) => a.localeCompare(b));
+}
+
+/** The folder a technique's products usually live in; the first technique listed is the main one. */
+const CARPETA_POR_TECNICA: [RegExp, string][] = [
+  [/fibra/i, 'Laser Fibra'],
+  [/l[áa]ser/i, 'Laser'],
+  [/termoform/i, 'Termoformado'],
+  [/mascota/i, 'Mascotas'],
+  [/oficina/i, 'Oficina'],
+  [/l[áa]mpara/i, 'Lamparas'],
+  [/disfra/i, 'Disfraces'],
+  [/decoraci|figura/i, 'Decoracion']
+];
+
+export function carpetaSugerida(tecnica: string): string {
+  const principal = tecnica.split(',')[0] ?? '';
+  return CARPETA_POR_TECNICA.find(([re]) => re.test(principal))?.[1] ?? '3D';
+}
+
+/** A table cell: no pipes (they split the row) and no line breaks. */
+function celda(s: string | null | undefined): string {
+  return (s ?? '').replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * A folder name like the ones already on disk: no accents ("Lampara",
+ * "Disenos"), nothing Windows refuses, not too long.
+ */
+export function nombreCarpeta(nombre: string): string {
+  return nombre
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/\*\*/g, '')
+    .replace(/[<>:"/\|?*\u0000-\u001f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+    .replace(/[. ]+$/, '');
+}
+
+/**
+ * Appends a row to a state's table, filling each column by its header, and
+ * says whether the table had somewhere to put notes. The file keeps its line
+ * endings.
+ */
+function agregarFila(estado: Estado, valores: Record<string, string>): { conNotas: boolean } {
+  const ruta = join(projectRootPath(), '_docs', 'PRODUCTOS.md');
+  const texto = readFileSync(ruta, 'utf8');
+  const eol = texto.includes('\r\n') ? '\r\n' : '\n';
+  const lineas = texto.split(/\r?\n/);
+  const titulo = lineas.findIndex((l) => l.trim() === `## ${CARPETA_ESTADO[estado]}`);
+  if (titulo < 0) throw new Error(`PRODUCTOS.md no tiene la sección "${CARPETA_ESTADO[estado]}"`);
+  let i = titulo + 1;
+  while (i < lineas.length && !lineas[i].trim().startsWith('|') && !/^##\s/.test(lineas[i])) i++;
+  if (i >= lineas.length || !lineas[i].trim().startsWith('|')) {
+    throw new Error(`La sección "${CARPETA_ESTADO[estado]}" de PRODUCTOS.md no tiene tabla`);
+  }
+  const encabezados = lineas[i].trim().replace(/^\||\|$/g, '').split('|').map((e) => e.trim());
+  let fin = i;
+  while (fin + 1 < lineas.length && lineas[fin + 1].trim().startsWith('|')) fin++;
+  lineas.splice(fin + 1, 0, `| ${encabezados.map((e) => valores[e] ?? '').join(' | ')} |`);
+  writeFileSync(ruta, lineas.join(eol), 'utf8');
+  return { conNotas: encabezados.some((e) => e === 'Notas' || e === 'Qué falta') };
+}
+
+export type NuevoProducto = {
+  nombre: string;
+  estado: Estado;
+  /** The Téc. column: one or more categories, comma separated. */
+  tecnica: string;
+  /** Category folder; empty takes the one the technique usually uses. */
+  categoria?: string | null;
+  notas?: string | null;
+};
+
+/**
+ * Adds a product: its row in PRODUCTOS.md and its folder with Fotos/, in its
+ * state and category. Refuses a folder or a name that already exists rather
+ * than touching either. `notasSinLugar` is true when the state's table has no
+ * notes column, so the caller can keep them somewhere else.
+ */
+export function crearProducto(d: NuevoProducto): { producto: Producto; notasSinLugar: boolean } {
+  const nombre = celda(d.nombre);
+  const tecnica = celda(d.tecnica);
+  const notas = celda(d.notas);
+  if (!nombre) throw new Error('Falta el nombre');
+  if (!tecnica) throw new Error('Falta la técnica');
+  if (!ESTADOS.includes(d.estado)) throw new Error(`Estado desconocido: ${d.estado}`);
+  const categoria = nombreCarpeta(d.categoria ?? '') || carpetaSugerida(tecnica);
+  const carpeta = `${CARPETA_ESTADO[d.estado]}/${categoria}/${nombreCarpeta(nombre)}`;
+  const abs = rutaDeProducto(carpeta);
+  if (!abs || !nombreCarpeta(nombre)) throw new Error('Ese nombre no sirve como carpeta');
+  if (existsSync(abs)) throw new Error(`Ya existe la carpeta ${carpeta}`);
+  const slug = slugDe(sinEstado(carpeta));
+  const existentes = listarProductos();
+  if (existentes.some((p) => p.slug === slug)) throw new Error(`Ya hay un producto en ${categoria}/${nombreCarpeta(nombre)}`);
+  if (existentes.some((p) => p.nombre.toLowerCase() === nombre.toLowerCase())) {
+    throw new Error(`Ya hay un producto llamado "${nombre}"`);
+  }
+
+  // The row first: if PRODUCTOS.md cannot take it, no folder is left behind.
+  const { conNotas } = agregarFila(d.estado, {
+    Producto: nombre,
+    Estado: d.estado,
+    'Téc.': tecnica,
+    Carpeta: `\`${carpeta}\``,
+    Canales: '',
+    Notas: notas,
+    'Qué falta': notas
+  });
+  mkdirSync(join(abs, 'Fotos'), { recursive: true });
+  const producto = listarProductos().find((p) => p.slug === slug);
+  if (!producto) throw new Error('El producto no aparece en PRODUCTOS.md después de agregarlo');
+  return { producto, notasSinLugar: Boolean(notas) && !conNotas };
 }

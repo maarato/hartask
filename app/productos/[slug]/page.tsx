@@ -5,9 +5,21 @@ import { CostoBadge, urlArchivo } from '@/components/producto-card';
 import { Markdown } from '@/components/markdown';
 import { listTasks } from '@/lib/hartask/repositories/tasks';
 import { CLOSED_STATUSES, TASK_STATUSES, type TaskStatus } from '@/lib/hartask/types';
-import { cantidad, costeoDe, listarInsumos, nombreInsumo, pesos } from '@/lib/micho/costos';
+import { Visor3D } from '@/components/visor-3d';
+import { cantidad, costeoDe, listarInsumos, nombreInsumo, pesos, type TipoInsumo, TIPOS_INSUMO } from '@/lib/micho/costos';
 import { obtenerFicha } from '@/lib/micho/fichas';
-import { canalCompleto, cuenta, listarCanales, margenObjetivo, precioSugerido, preciosDe } from '@/lib/micho/precios';
+import { agrupar, marcasDe, ROLES, seVeEn3D } from '@/lib/micho/modelos';
+import {
+  canalCompleto,
+  cuenta,
+  envioDe,
+  enviosDe,
+  listarCanales,
+  margenObjetivo,
+  paqueteDe,
+  precioSugerido,
+  preciosDe
+} from '@/lib/micho/precios';
 import { movimientos, stockPorProducto } from '@/lib/micho/stock';
 import { fabricarAction, salidaProductoAction } from '../../stock/actions';
 import {
@@ -18,9 +30,11 @@ import {
   cambiarEstadoTareaAction,
   guardarAvanceAction,
   guardarInfoAction,
+  guardarPaqueteAction,
+  marcarArchivoAction,
   quitarInsumoProductoAction
 } from './actions';
-import { detalleProducto, type Archivo } from '@/lib/micho/catalogo';
+import { detalleProducto } from '@/lib/micho/catalogo';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,10 +76,30 @@ function sinAcentos(s: string): string {
   return s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 }
 
-function porSubcarpeta(archivos: Archivo[]): [string, Archivo[]][] {
-  const grupos = new Map<string, Archivo[]>();
-  for (const a of archivos) grupos.set(a.subcarpeta, [...(grupos.get(a.subcarpeta) ?? []), a]);
-  return [...grupos].sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)));
+/** Where the summary's links jump to, in page order. */
+const SECCIONES: [string, string][] = [
+  ['tareas', 'Tareas'],
+  ['modelos', 'Modelos'],
+  ['costo', 'Lo que lleva'],
+  ['precio', 'Envío y precio'],
+  ['stock', 'Stock'],
+  ['info', 'Información'],
+  ['hallazgos', 'Hallazgos'],
+  ['fotos', 'Fotos']
+];
+
+/** What a product takes, in the blocks a person thinks of it in. */
+const BLOQUES: { titulo: string; tipos: TipoInsumo[] }[] = [
+  { titulo: 'Material', tipos: ['Material'] },
+  { titulo: 'Electrónica y componentes', tipos: ['Componente'] },
+  { titulo: 'Empaque y envío', tipos: ['Empaque'] },
+  { titulo: 'Consumibles', tipos: ['Consumible'] },
+  { titulo: 'Máquina y mano de obra', tipos: ['Máquina', 'Mano de obra'] },
+  { titulo: 'Otros', tipos: ['Otro'] }
+];
+
+function claseMargen(margen: number, objetivo: number): string {
+  return margen < 0 ? 'blocked' : margen < objetivo ? 'margen-bajo' : 'margen-ok';
 }
 
 function EstadoBoton({ publicId, status, label }: { publicId: string; status: TaskStatus; label: string }) {
@@ -98,7 +132,12 @@ export default async function ProductoPage({
   const stock = stockPorProducto().get(slug);
   const canales = listarCanales();
   const precios = preciosDe(slug);
+  const envios = enviosDe(slug);
+  const paquete = paqueteDe(slug);
   const margen = margenObjetivo();
+  const grupos = agrupar(p.archivos, marcasDe(slug));
+  const seFabrican = grupos.flatMap(([, l]) => l).filter((a) => a.rol === 'Se fabrica').length;
+  const cajas = costeo?.lineas.filter((l) => l.tipo === 'Empaque').map((l) => l.insumo) ?? [];
   const movs = movimientos({ slug, limite: 10 });
   const abiertas = ficha?.subtareas.filter((t) => !CLOSED_STATUSES.includes(t.status)) ?? [];
   const cerradas = ficha?.subtareas.filter((t) => CLOSED_STATUSES.includes(t.status)) ?? [];
@@ -136,23 +175,89 @@ export default async function ProductoPage({
         </span>
       </header>
 
-      <article className="card">
-        <dl className="handoff">
-          {p.notas ? (
-            <>
-              <dt>Notas del catálogo</dt>
-              <dd>{p.notas}</dd>
-            </>
+      <article className="card stack" id="resumen">
+        <div className="resumen-cuerpo">
+          {p.fotos[0] ? (
+            <a href="#fotos" className="resumen-foto">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={urlArchivo(p.fotos[0].ruta)} alt={p.nombre} />
+            </a>
           ) : null}
-          <dt>Carpeta</dt>
-          <dd>
-            <code>{p.carpeta}</code>
-            {!p.existe ? <span className="blocked small"> · no existe en disco</span> : null}
-          </dd>
-        </dl>
+          <div className="stack resumen-datos" style={{ gap: 10 }}>
+            <div className="resumen-cifras">
+              <a href="#costo" className="cifra">
+                <span className="muted small">Costo por pieza</span>
+                <strong>{costeo ? pesos(costeo.total) : '—'}</strong>
+                <span className={`small ${!costeo || !costeo.completo ? 'margen-bajo' : 'muted'}`}>
+                  {!costeo
+                    ? 'sin costeo'
+                    : !costeo.completo
+                      ? 'incompleto'
+                      : `${costeo.lineas.length} ${costeo.lineas.length === 1 ? 'insumo' : 'insumos'}`}
+                </span>
+              </a>
+              <a href="#stock" className="cifra">
+                <span className="muted small">Stock</span>
+                <strong>{stock?.total ?? 0} pz</strong>
+                <span className="muted small">listas</span>
+              </a>
+              <a href="#modelos" className="cifra">
+                <span className="muted small">Archivos</span>
+                <strong>{p.archivos.length}</strong>
+                <span className="muted small">{seFabrican ? `${seFabrican} se fabrican` : 'sin marcar'}</span>
+              </a>
+            </div>
+            {canales.length ? (
+              <ul className="sin-vinetas stack" style={{ gap: 4 }}>
+                {canales.map((c) => {
+                  const precio = precios.get(c.id);
+                  const envio = envioDe(c, envios);
+                  const r = precio !== undefined && costeo ? cuenta(precio, costeo.total, c, envio) : null;
+                  const sugerido = costeo ? precioSugerido(costeo.total, c, margen, envio) : null;
+                  return (
+                    <li key={c.id} className="row small" style={{ margin: 0, gap: 6 }}>
+                      <a href="#precio" className="task-link">
+                        {c.nombre}
+                      </a>
+                      {precio !== undefined ? (
+                        <>
+                          <span>cobras {pesos(precio)}</span>
+                          {r ? (
+                            <span className={claseMargen(r.margen, margen)}>
+                              · te quedan {pesos(r.ganancia)} ({r.margen.toFixed(0)}%)
+                            </span>
+                          ) : null}
+                        </>
+                      ) : (
+                        <span className="muted">sin precio{sugerido !== null ? ` · sugerido ${pesos(sugerido)}` : ''}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+          </div>
+        </div>
+        {p.notas ? (
+          <p className="small" style={{ margin: 0 }}>
+            <span className="muted">Notas del catálogo: </span>
+            {p.notas}
+          </p>
+        ) : null}
+        <span className="muted small">
+          Carpeta <code>{p.carpeta}</code>
+          {!p.existe ? <span className="blocked"> · no existe en disco</span> : null}
+        </span>
+        <nav className="chips" aria-label="Secciones">
+          {SECCIONES.map(([id, nombre]) => (
+            <a key={id} href={`#${id}`} className="chip">
+              {nombre}
+            </a>
+          ))}
+        </nav>
       </article>
 
-      <section className="card stack">
+      <section className="card stack" id="como-va">
         <header className="section-head">
           <h2>Cómo va</h2>
           {ficha ? (
@@ -186,7 +291,7 @@ export default async function ProductoPage({
         </details>
       </section>
 
-      <section className="card stack">
+      <section className="card stack" id="tareas">
         <header className="section-head">
           <h2>Tareas</h2>
           {abiertas.length ? <span className="muted small">{abiertas.length} pendientes</span> : null}
@@ -263,7 +368,324 @@ export default async function ProductoPage({
         ) : null}
       </section>
 
-      <section className="card stack">
+      <section className="card stack" id="modelos">
+        <header className="section-head">
+          <h2>Modelos y archivos</h2>
+          {p.archivos.length ? <span className="muted small">{p.archivos.length}</span> : null}
+        </header>
+        {grupos.length ? (
+          grupos.map(([grupo, lista]) => (
+            <div key={grupo} className="stack" style={{ gap: 6 }}>
+              <h3 className="calc-sub">
+                {grupo} <span className="muted small">{lista.length}</span>
+              </h3>
+              <ul className="sin-vinetas stack" style={{ gap: 6 }}>
+                {lista.map((a) => (
+                  <li key={a.clave} className="archivo">
+                    <div className="row" style={{ margin: 0, gap: 8 }}>
+                      <a href={urlArchivo(a.ruta)} className="task-link archivo-nombre">
+                        {a.clave}
+                      </a>
+                      {a.rol ? (
+                        <span className="badge" data-rol={a.rol}>
+                          {a.rol}
+                        </span>
+                      ) : null}
+                      <span className="muted small">
+                        {TIPOS[a.ext] ?? a.ext.replace('.', '').toUpperCase()} · {tamano(a.bytes)}
+                      </span>
+                    </div>
+                    {a.nota ? <span className="small">{a.nota}</span> : null}
+                    <div className="row" style={{ margin: 0, gap: 8 }}>
+                      {seVeEn3D(a.ext) ? <Visor3D url={urlArchivo(a.ruta)} ext={a.ext.toLowerCase()} bytes={a.bytes} /> : null}
+                      <details className="mini-details">
+                        <summary className="small muted">{a.rol || a.nota ? 'Editar' : 'Marcar qué es'}</summary>
+                        <form action={marcarArchivoAction} className="row" style={{ margin: 0 }}>
+                          <input type="hidden" name="slug" value={slug} />
+                          <input type="hidden" name="archivo" value={a.clave} />
+                          <select name="rol" defaultValue={a.rol ?? ''} aria-label="Qué es" style={{ flex: '0 1 150px' }}>
+                            <option value="">Sin marcar</option>
+                            {ROLES.map((r) => (
+                              <option key={r} value={r}>
+                                {r}
+                              </option>
+                            ))}
+                          </select>
+                          <input name="nota" defaultValue={a.nota ?? ''} placeholder="Nota (tapón, versión hueca, escala…)" aria-label="Nota" />
+                          <button type="submit" className="mini">
+                            Guardar
+                          </button>
+                        </form>
+                      </details>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        ) : (
+          <p className="muted small">Sin archivos todavía: los modelos se guardan en la carpeta del producto y aparecen aquí.</p>
+        )}
+        {p.truncado ? <p className="muted small">La carpeta tiene más archivos de los que se muestran.</p> : null}
+        <span className="muted small">
+          “Se fabrica”: el que mandas a la impresora o al láser (también el tapón u otras piezas). “Original”: de donde
+          salió. “Prueba”: versiones que ya no se usan. Los archivos viven en <code>{p.carpeta}</code>.
+        </span>
+      </section>
+
+      <section className="card stack" id="costo">
+        <header className="section-head">
+          <h2>Lo que lleva</h2>
+          <CostoBadge costeo={costeo} />
+          <Link href="/insumos" className="muted small" style={{ marginLeft: 'auto' }}>
+            Insumos y precios →
+          </Link>
+        </header>
+        {costeo ? (
+          <div className="tabla-wrap">
+            <table className="tabla">
+              <thead>
+                <tr>
+                  <th>Insumo</th>
+                  <th>Cantidad</th>
+                  <th>Color</th>
+                  <th style={{ textAlign: 'right' }}>Precio</th>
+                  <th style={{ textAlign: 'right' }}>Subtotal</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {BLOQUES.map(({ titulo, tipos }) => {
+                  const lineas = costeo.lineas.filter((l) => tipos.includes(l.tipo));
+                  if (!lineas.length) return null;
+                  const subtotal = lineas.reduce((s, l) => s + (l.subtotal ?? 0), 0);
+                  return [
+                    <tr key={`g-${titulo}`} className="grupo-insumos">
+                      <td colSpan={4}>{titulo}</td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{pesos(subtotal)}</td>
+                      <td />
+                    </tr>,
+                    ...lineas.map((l) => (
+                      <tr key={l.id}>
+                        <td>
+                          {l.insumo}
+                          {l.nota ? <div className="muted small">{l.nota}</div> : null}
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          {cantidad(l.cantidad)} {l.unidad}
+                        </td>
+                        <td>
+                          <Color nombre={l.color} />
+                        </td>
+                        <td className="muted" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {l.precio === null ? (
+                            <Link href="/insumos" className="blocked small">
+                              sin precio
+                            </Link>
+                          ) : (
+                            `${pesos(l.precio)} / ${l.unidad}`
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {l.subtotal === null ? '—' : pesos(l.subtotal)}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <form action={quitarInsumoProductoAction}>
+                            <input type="hidden" name="id" value={l.id} />
+                            <button type="submit" className="mini" aria-label={`Quitar ${l.insumo}`}>
+                              Quitar
+                            </button>
+                          </form>
+                        </td>
+                      </tr>
+                    ))
+                  ];
+                })}
+                <tr>
+                  <td colSpan={4} style={{ textAlign: 'right' }}>
+                    <strong>Costo de producción{costeo.completo ? '' : ' (incompleto)'}</strong>
+                  </td>
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    <strong>{pesos(costeo.total)}</strong>
+                  </td>
+                  <td />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="muted small">
+            Sin costeo todavía. Agrega lo que lleva una pieza: material, electrónica, la caja de envío, tiempo de
+            máquina… o sácalo con la{' '}
+            <Link href="/calculadora" className="task-link">
+              Calculadora
+            </Link>{' '}
+            y guárdalo aquí.
+          </p>
+        )}
+        {insumos.length ? (
+          <form action={agregarInsumoProductoAction} className="row form">
+            <input type="hidden" name="slug" value={slug} />
+            <select name="insumo_id" required defaultValue="" style={{ flex: '1 1 180px' }}>
+              <option value="" disabled>
+                Insumo…
+              </option>
+              {TIPOS_INSUMO.map((t) => {
+                const deTipo = insumos.filter((i) => i.tipo === t);
+                return deTipo.length ? (
+                  <optgroup key={t} label={t}>
+                    {deTipo.map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {nombreInsumo(i)} ({i.unidad})
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null;
+              })}
+            </select>
+            <input name="cantidad" inputMode="decimal" placeholder="Cantidad" required style={{ flex: '0 1 110px' }} />
+            <input name="color" list="colores" placeholder="Color (opcional)" style={{ flex: '0 1 150px' }} />
+            <input name="nota" placeholder="Nota (opcional)" />
+            <button type="submit">Agregar</button>
+          </form>
+        ) : (
+          <p className="small">
+            Primero da de alta tus insumos en <Link href="/insumos" className="task-link">Insumos</Link>.
+          </p>
+        )}
+        <span className="muted small">
+          Por pieza: si una hoja de MDF rinde 2 piezas, pon 0.5 hojas; las horas de máquina en horas (30 min = 0.5). ¿Falta
+          la caja o la electrónica? Dalas de alta en <Link href="/insumos" className="task-link">Insumos</Link> como
+          Empaque o Componente.
+        </span>
+      </section>
+
+      <section className="card stack" id="precio">
+        <header className="section-head">
+          <h2>Envío y precio de venta</h2>
+          <span className="muted small">margen objetivo {margen}%</span>
+          <Link href="/canales" className="muted small" style={{ marginLeft: 'auto' }}>
+            Canales y comisiones →
+          </Link>
+        </header>
+        <form action={guardarPaqueteAction} className="row" style={{ margin: 0 }}>
+          <input type="hidden" name="slug" value={slug} />
+          <span className="muted small">Paquete</span>
+          <label className="row campo-num">
+            <input name="peso_g" inputMode="decimal" defaultValue={paquete.peso_g ?? ''} placeholder="?" aria-label="Peso del paquete en gramos" />
+            <span className="muted small">g</span>
+          </label>
+          <input
+            name="medidas"
+            defaultValue={paquete.medidas ?? ''}
+            placeholder="Medidas (ej. 15×15×10 cm)"
+            aria-label="Medidas del paquete"
+            style={{ flex: '1 1 160px' }}
+          />
+          <button type="submit" className="mini">
+            Guardar
+          </button>
+        </form>
+        <span className="muted small">
+          {cajas.length ? `Caja: ${cajas.join(', ')}. ` : 'Sin caja en “Lo que lleva”. '}
+          Con el peso y las medidas del producto ya empacado, revisa el envío en el simulador de cada canal y anótalo en su
+          fila: si lo dejas vacío se usa el de siempre del canal.
+        </span>
+        {!canales.length ? (
+          <p className="small">
+            Primero da de alta tus canales en <Link href="/canales" className="task-link">Canales</Link>.
+          </p>
+        ) : !costeo ? (
+          <p className="muted small">
+            Sin costeo no se puede calcular: agrega lo que lleva una pieza en “Lo que lleva”. Puedes anotar ya lo que
+            cobras.
+          </p>
+        ) : null}
+        {canales.length ? (
+          <div className="tabla-wrap">
+            <table className="tabla">
+              <thead>
+                <tr>
+                  <th>Canal</th>
+                  <th style={{ textAlign: 'right' }}>Sugerido</th>
+                  <th>Cobras y envío</th>
+                  <th style={{ textAlign: 'right' }}>Canal, envío e impuestos</th>
+                  <th style={{ textAlign: 'right' }}>Te queda</th>
+                  <th style={{ textAlign: 'right' }}>Margen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {canales.map((c) => {
+                  const precio = precios.get(c.id);
+                  const envio = envioDe(c, envios);
+                  const sugerido = costeo ? precioSugerido(costeo.total, c, margen, envio) : null;
+                  const r = precio !== undefined && costeo ? cuenta(precio, costeo.total, c, envio) : null;
+                  return (
+                    <tr key={c.id}>
+                      <td>
+                        {c.nombre}
+                        {c.simulador_url ? (
+                          <a href={c.simulador_url} target="_blank" rel="noreferrer" className="task-link small" style={{ display: 'block' }}>
+                            simulador ↗
+                          </a>
+                        ) : null}
+                        {!canalCompleto(c) ? (
+                          <Link href="/canales" className="blocked small" style={{ display: 'block' }}>
+                            faltan sus tarifas
+                          </Link>
+                        ) : null}
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className="muted">
+                        {sugerido !== null ? pesos(sugerido) : costeo ? 'no alcanza' : '—'}
+                      </td>
+                      <td>
+                        <form action={fijarPrecioAction} className="row mini-form">
+                          <input type="hidden" name="slug" value={slug} />
+                          <input type="hidden" name="canal_id" value={c.id} />
+                          <input name="precio" inputMode="decimal" defaultValue={precio ?? ''} placeholder="$" aria-label={`Precio en ${c.nombre}`} />
+                          <input
+                            name="envio"
+                            inputMode="decimal"
+                            defaultValue={envios.get(c.id) ?? ''}
+                            placeholder={`envío ${cantidad(c.envio ?? 0)}`}
+                            aria-label={`Envío de este producto en ${c.nombre}`}
+                          />
+                          <button type="submit" className="mini">
+                            Guardar
+                          </button>
+                        </form>
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className="muted">
+                        {r ? pesos(r.canal + r.envio + r.impuestos) : '—'}
+                        {envios.has(c.id) ? <div className="small">envío {pesos(envio)}</div> : null}
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={r && r.ganancia < 0 ? 'blocked' : undefined}>
+                        {r ? <strong>{pesos(r.ganancia)}</strong> : '—'}
+                      </td>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={r ? claseMargen(r.margen, margen) : undefined}>
+                        {r ? `${r.margen.toFixed(0)}%` : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        {costeo && !costeo.completo ? (
+          <span className="small margen-bajo">El costeo está incompleto (algún insumo sin precio): lo que te queda es menos.</span>
+        ) : null}
+        <span className="muted small">
+          Sugerido = (costo + cargo fijo + envío) ÷ (1 − comisión − retenciones ÷ 1.16 − margen), redondeado hacia
+          arriba. Deja vacío “Cobras” si no lo vendes en ese canal. El desglose por canal está en la{' '}
+          <Link href={`/calculadora?t=utilidad&prod=${slug}`} className="task-link">
+            Calculadora → Utilidad
+          </Link>
+          .
+        </span>
+      </section>
+
+      <section className="card stack" id="stock">
         <header className="section-head">
           <h2>Stock</h2>
           <span className="badge stock">{stock?.total ?? 0} listas</span>
@@ -330,200 +752,7 @@ export default async function ProductoPage({
         ) : null}
       </section>
 
-      <section className="card stack">
-        <header className="section-head">
-          <h2>Producción y costo</h2>
-          <CostoBadge costeo={costeo} />
-          <Link href="/insumos" className="muted small" style={{ marginLeft: 'auto' }}>
-            Insumos y precios →
-          </Link>
-        </header>
-        {costeo ? (
-          <div className="tabla-wrap">
-            <table className="tabla">
-              <thead>
-                <tr>
-                  <th>Insumo</th>
-                  <th>Cantidad</th>
-                  <th>Color</th>
-                  <th style={{ textAlign: 'right' }}>Precio</th>
-                  <th style={{ textAlign: 'right' }}>Subtotal</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {costeo.lineas.map((l) => (
-                  <tr key={l.id}>
-                    <td>
-                      {l.insumo} <span className="muted small">{l.tipo}</span>
-                      {l.nota ? <div className="muted small">{l.nota}</div> : null}
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      {cantidad(l.cantidad)} {l.unidad}
-                    </td>
-                    <td>
-                      <Color nombre={l.color} />
-                    </td>
-                    <td className="muted" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      {l.precio === null ? (
-                        <Link href="/insumos" className="blocked small">
-                          sin precio
-                        </Link>
-                      ) : (
-                        `${pesos(l.precio)} / ${l.unidad}`
-                      )}
-                    </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      {l.subtotal === null ? '—' : pesos(l.subtotal)}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <form action={quitarInsumoProductoAction}>
-                        <input type="hidden" name="id" value={l.id} />
-                        <button type="submit" className="mini" aria-label={`Quitar ${l.insumo}`}>
-                          Quitar
-                        </button>
-                      </form>
-                    </td>
-                  </tr>
-                ))}
-                <tr>
-                  <td colSpan={4} style={{ textAlign: 'right' }}>
-                    <strong>Costo de producción{costeo.completo ? '' : ' (incompleto)'}</strong>
-                  </td>
-                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <strong>{pesos(costeo.total)}</strong>
-                  </td>
-                  <td />
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="muted small">
-            Sin costeo todavía. Agrega lo que lleva una pieza: material (cuánto y de qué color), tiempo de máquina,
-            empaque…
-          </p>
-        )}
-        {insumos.length ? (
-          <form action={agregarInsumoProductoAction} className="row form">
-            <input type="hidden" name="slug" value={slug} />
-            <select name="insumo_id" required defaultValue="" style={{ flex: '1 1 180px' }}>
-              <option value="" disabled>
-                Insumo…
-              </option>
-              {insumos.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {nombreInsumo(i)} ({i.unidad})
-                </option>
-              ))}
-            </select>
-            <input name="cantidad" inputMode="decimal" placeholder="Cantidad" required style={{ flex: '0 1 110px' }} />
-            <input name="color" list="colores" placeholder="Color (opcional)" style={{ flex: '0 1 150px' }} />
-            <input name="nota" placeholder="Nota (opcional)" />
-            <button type="submit">Agregar</button>
-          </form>
-        ) : (
-          <p className="small">
-            Primero da de alta tus insumos en <Link href="/insumos" className="task-link">Insumos</Link>.
-          </p>
-        )}
-        <span className="muted small">
-          Por pieza: si una hoja de MDF rinde 2 piezas, pon 0.5 hojas. Las horas de máquina se ponen en horas (30 min = 0.5).
-        </span>
-      </section>
-
-      <section className="card stack">
-        <header className="section-head">
-          <h2>Precio de venta</h2>
-          <span className="muted small">margen objetivo {margen}%</span>
-          <Link href="/canales" className="muted small" style={{ marginLeft: 'auto' }}>
-            Canales y comisiones →
-          </Link>
-        </header>
-        {!canales.length ? (
-          <p className="small">
-            Primero da de alta tus canales en <Link href="/canales" className="task-link">Canales</Link>.
-          </p>
-        ) : !costeo ? (
-          <p className="muted small">
-            Sin costeo no se puede calcular: agrega los insumos de una pieza en “Producción y costo”. Puedes anotar ya lo
-            que cobras.
-          </p>
-        ) : null}
-        {canales.length ? (
-          <div className="tabla-wrap">
-            <table className="tabla">
-              <thead>
-                <tr>
-                  <th>Canal</th>
-                  <th style={{ textAlign: 'right' }}>Sugerido</th>
-                  <th>Cobras</th>
-                  <th style={{ textAlign: 'right' }}>Canal, envío e impuestos</th>
-                  <th style={{ textAlign: 'right' }}>Te queda</th>
-                  <th style={{ textAlign: 'right' }}>Margen</th>
-                </tr>
-              </thead>
-              <tbody>
-                {canales.map((c) => {
-                  const precio = precios.get(c.id);
-                  const sugerido = costeo ? precioSugerido(costeo.total, c, margen) : null;
-                  const r = precio !== undefined && costeo ? cuenta(precio, costeo.total, c) : null;
-                  return (
-                    <tr key={c.id}>
-                      <td>
-                        {c.nombre}
-                        {!canalCompleto(c) ? (
-                          <Link href="/canales" className="blocked small" style={{ display: 'block' }}>
-                            faltan sus tarifas
-                          </Link>
-                        ) : null}
-                      </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className="muted">
-                        {sugerido !== null ? pesos(sugerido) : costeo ? 'no alcanza' : '—'}
-                      </td>
-                      <td>
-                        <form action={fijarPrecioAction} className="row mini-form">
-                          <input type="hidden" name="slug" value={slug} />
-                          <input type="hidden" name="canal_id" value={c.id} />
-                          <input name="precio" inputMode="decimal" defaultValue={precio ?? ''} placeholder="$" aria-label={`Precio en ${c.nombre}`} />
-                          <button type="submit" className="mini">
-                            Guardar
-                          </button>
-                        </form>
-                      </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className="muted">
-                        {r ? pesos(r.canal + r.envio + r.impuestos) : '—'}
-                      </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={r && r.ganancia < 0 ? 'blocked' : undefined}>
-                        {r ? <strong>{pesos(r.ganancia)}</strong> : '—'}
-                      </td>
-                      <td
-                        style={{ textAlign: 'right', whiteSpace: 'nowrap' }}
-                        className={r ? (r.margen < 0 ? 'blocked' : r.margen < margen ? 'margen-bajo' : 'margen-ok') : undefined}
-                      >
-                        {r ? `${r.margen.toFixed(0)}%` : '—'}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-        {costeo && !costeo.completo ? (
-          <span className="small margen-bajo">El costeo está incompleto (algún insumo sin precio): lo que te queda es menos.</span>
-        ) : null}
-        <span className="muted small">
-          Sugerido = (costo + cargo fijo + envío) ÷ (1 − comisión − retenciones ÷ 1.16 − margen), redondeado hacia
-          arriba. Deja vacío “Cobras” si no lo vendes en ese canal. El desglose por canal está en la{' '}
-          <Link href={`/calculadora?t=utilidad&prod=${slug}`} className="task-link">
-            Calculadora → Utilidad
-          </Link>
-          .
-        </span>
-      </section>
-
-      <section className="card stack">
+      <section className="card stack" id="info">
         <h2>Información</h2>
         {ficha?.tarea.description ? (
           <Markdown>{ficha.tarea.description}</Markdown>
@@ -550,7 +779,7 @@ export default async function ProductoPage({
         </details>
       </section>
 
-      <section className="card stack">
+      <section className="card stack" id="hallazgos">
         <header className="section-head">
           <h2>Hallazgos</h2>
           <span className="muted small">bitácora: lo que vas descubriendo, con fecha</span>
@@ -581,7 +810,7 @@ export default async function ProductoPage({
         ) : null}
       </section>
 
-      <section className="stack">
+      <section className="stack" id="fotos">
         <h2>Fotos {p.fotos.length ? <span className="muted small">{p.fotos.length}</span> : null}</h2>
         {p.fotos.length ? (
           <div className="galeria">
@@ -595,50 +824,6 @@ export default async function ProductoPage({
         ) : (
           <p className="muted">Sin fotos todavía.</p>
         )}
-      </section>
-
-      <section className="stack">
-        <h2>Archivos {p.archivos.length ? <span className="muted small">{p.archivos.length}</span> : null}</h2>
-        {p.archivos.length ? (
-          <div className="card tabla-wrap">
-            <table className="tabla">
-              <thead>
-                <tr>
-                  <th>Archivo</th>
-                  <th>Tipo</th>
-                  <th style={{ textAlign: 'right' }}>Tamaño</th>
-                </tr>
-              </thead>
-              <tbody>
-                {porSubcarpeta(p.archivos).map(([sub, lista]) => [
-                  sub ? (
-                    <tr key={`h-${sub}`}>
-                      <td colSpan={3} className="muted small subcarpeta">
-                        {sub}/
-                      </td>
-                    </tr>
-                  ) : null,
-                  ...lista.map((a) => (
-                    <tr key={a.ruta}>
-                      <td>
-                        <a href={urlArchivo(a.ruta)} className="task-link">
-                          {a.nombre}
-                        </a>
-                      </td>
-                      <td className="muted">{TIPOS[a.ext] ?? a.ext.replace('.', '').toUpperCase()}</td>
-                      <td className="muted" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        {tamano(a.bytes)}
-                      </td>
-                    </tr>
-                  ))
-                ])}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="muted">Sin archivos.</p>
-        )}
-        {p.truncado ? <p className="muted small">La carpeta tiene más archivos de los que se muestran.</p> : null}
       </section>
     </div>
   );

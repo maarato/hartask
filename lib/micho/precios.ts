@@ -102,11 +102,12 @@ export function moverCanal(id: number, direccion: -1 | 1): void {
   })();
 }
 
-/** Deletes a channel together with the prices set for it; returns how many prices went with it. */
+/** Deletes a channel together with the prices and shipping set for it; returns how many prices went with it. */
 export function borrarCanal(id: number): number {
   const db = getDb();
   return db.transaction(() => {
     const n = db.prepare(`DELETE FROM micho_precios WHERE canal_id = ?`).run(id).changes;
+    db.prepare(`DELETE FROM micho_producto_envios WHERE canal_id = ?`).run(id);
     db.prepare(`DELETE FROM micho_canales WHERE id = ?`).run(id);
     return n;
   })();
@@ -173,6 +174,74 @@ export function fijarPrecio(slug: string, canalId: number, precio: number | null
     `INSERT INTO micho_precios (slug, canal_id, precio) VALUES (?, ?, ?)
      ON CONFLICT(slug, canal_id) DO UPDATE SET precio = excluded.precio, updated_at = CURRENT_TIMESTAMP`
   ).run(slug, canalId, precio);
+}
+
+// ---------------------------------------------------------------------------
+// Shipping and parcel per product
+// ---------------------------------------------------------------------------
+
+/** slug → canal_id → what shipping that product costs there, where it is known. */
+export function todosLosEnvios(): Map<string, Map<number, number>> {
+  const filas = getDb().prepare(`SELECT slug, canal_id, envio FROM micho_producto_envios`).all() as {
+    slug: string;
+    canal_id: number;
+    envio: number;
+  }[];
+  const out = new Map<string, Map<number, number>>();
+  for (const f of filas) {
+    if (!out.has(f.slug)) out.set(f.slug, new Map());
+    out.get(f.slug)!.set(f.canal_id, f.envio);
+  }
+  return out;
+}
+
+export function enviosDe(slug: string): Map<number, number> {
+  return todosLosEnvios().get(slug) ?? new Map();
+}
+
+/** A product's shipping on a channel; null removes it and the channel's usual one applies again. */
+export function fijarEnvio(slug: string, canalId: number, envio: number | null): void {
+  const db = getDb();
+  if (envio === null) {
+    db.prepare(`DELETE FROM micho_producto_envios WHERE slug = ? AND canal_id = ?`).run(slug, canalId);
+    return;
+  }
+  db.prepare(
+    `INSERT INTO micho_producto_envios (slug, canal_id, envio) VALUES (?, ?, ?)
+     ON CONFLICT(slug, canal_id) DO UPDATE SET envio = excluded.envio, updated_at = CURRENT_TIMESTAMP`
+  ).run(slug, canalId, envio);
+}
+
+/** The shipping a product pays on a channel: its own when known, the channel's usual one otherwise. */
+export function envioDe(canal: Canal, envios: Map<number, number>): number {
+  return envios.get(canal.id) ?? canal.envio ?? 0;
+}
+
+export type Paquete = {
+  /** The product packed, box included, in grams. */
+  peso_g: number | null;
+  /** "15×15×10 cm". */
+  medidas: string | null;
+};
+
+export function paqueteDe(slug: string): Paquete {
+  const fila = getDb().prepare(`SELECT peso_g, medidas FROM micho_producto_paquetes WHERE slug = ?`).get(slug) as
+    | Paquete
+    | undefined;
+  return fila ?? { peso_g: null, medidas: null };
+}
+
+export function guardarPaquete(slug: string, p: Paquete): void {
+  const db = getDb();
+  const medidas = p.medidas?.trim() || null;
+  if (p.peso_g === null && !medidas) {
+    db.prepare(`DELETE FROM micho_producto_paquetes WHERE slug = ?`).run(slug);
+    return;
+  }
+  db.prepare(
+    `INSERT INTO micho_producto_paquetes (slug, peso_g, medidas) VALUES (?, ?, ?)
+     ON CONFLICT(slug) DO UPDATE SET peso_g = excluded.peso_g, medidas = excluded.medidas, updated_at = CURRENT_TIMESTAMP`
+  ).run(slug, p.peso_g, medidas);
 }
 
 // ---------------------------------------------------------------------------

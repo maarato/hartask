@@ -10,7 +10,9 @@ import {
   listarCanales,
   margenObjetivo,
   precioSugerido,
-  preciosDe
+  preciosDe,
+  envioDe,
+  enviosDe
 } from '@/lib/micho/precios';
 import { guardarPrecioAction } from './actions';
 
@@ -170,6 +172,7 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
   const costo = costoEscrito ?? costeo?.total ?? null;
   const pv = aNumero(v('pv'));
   const precios = slug ? preciosDe(slug) : new Map<number, number>();
+  const envios = slug ? enviosDe(slug) : new Map<number, number>();
 
   return (
     <>
@@ -238,6 +241,8 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
         <div className="utilidad-canales">
           {canales.map((c) => {
             const envioEscrito = aNumero(v(`env${c.id}`));
+            // The product's own shipping, when it has one, before the channel's usual one.
+            const envioBase = envioDe(c, envios);
             return (
               <Tarjeta
                 key={c.id}
@@ -245,8 +250,14 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
                 precio={pv ?? precios.get(c.id) ?? null}
                 precioDePrueba={pv !== null}
                 costo={costo}
-                envio={envioEscrito ?? c.envio ?? 0}
-                envioTexto={envioEscrito !== null && envioEscrito !== c.envio ? 'el de este paquete' : 'el de siempre del canal'}
+                envio={envioEscrito ?? envioBase}
+                envioTexto={
+                  envioEscrito !== null && envioEscrito !== envioBase
+                    ? 'el que pusiste aquí'
+                    : envios.has(c.id)
+                      ? 'el de este producto'
+                      : 'el de siempre del canal'
+                }
                 margen={margen}
                 slug={slug}
               />

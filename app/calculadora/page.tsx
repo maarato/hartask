@@ -426,7 +426,7 @@ export default async function CalculadoraPage({ searchParams }: { searchParams: 
         </span>
 
         <h3 className="calc-sub">Costo por hora de las máquinas ({PESTANAS[p]})</h3>
-        <ul className="plain stack" style={{ gap: 4 }}>
+        <ul className="sin-vinetas stack" style={{ gap: 4 }}>
           {maquinas.map((m) => {
             const c = costoHora(m, a.precioKwh);
             return (

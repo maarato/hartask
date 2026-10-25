@@ -361,3 +361,33 @@ CREATE TABLE IF NOT EXISTS micho_insumo_temperaturas (
   boquilla REAL NOT NULL,
   UNIQUE(insumo_id, velocidad)
 );
+
+-- Micho Store: qué es cada archivo de un producto (el que se fabrica, el original,
+-- una prueba...). Por la ruta dentro de su carpeta, para que siga valiendo cuando
+-- la carpeta cambia de estado.
+CREATE TABLE IF NOT EXISTS micho_producto_archivos (
+  slug TEXT NOT NULL,
+  archivo TEXT NOT NULL,
+  rol TEXT,
+  nota TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (slug, archivo)
+);
+
+-- Lo que cuesta enviar un producto por un canal: depende de su caja y su peso,
+-- así que manda sobre el envío de siempre del canal.
+CREATE TABLE IF NOT EXISTS micho_producto_envios (
+  slug TEXT NOT NULL,
+  canal_id INTEGER NOT NULL REFERENCES micho_canales(id),
+  envio REAL NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (slug, canal_id)
+);
+
+-- El paquete de un producto ya empacado, para consultar el envío en cada canal.
+CREATE TABLE IF NOT EXISTS micho_producto_paquetes (
+  slug TEXT PRIMARY KEY,
+  peso_g REAL,
+  medidas TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

@@ -56,7 +56,10 @@ export default async function ProductosPage({ searchParams }: { searchParams: Pr
       <header className="section-head">
         <h1 style={{ margin: 0 }}>Productos</h1>
         <p className="muted">
-          {visibles.length} de {productos.length} · leído de <code>_docs/PRODUCTOS.md</code>
+          {visibles.length} de {productos.length} · leído de <code>_docs/PRODUCTOS.md</code> ·{' '}
+          <Link href="/productos/nuevo" className="task-link">
+            + Nuevo producto
+          </Link>
         </p>
         <nav className="vista-toggle" aria-label="Vista">
           <Link href={href(filtros, { vista: undefined })} aria-current={!lista ? 'page' : undefined}>

@@ -452,3 +452,24 @@ button.mini { padding:3px 9px; font-size:12px; border-radius:7px; }
 .desglose td + td { padding-left:12px; }
 .desglose .campo-num input { flex:0 0 64px !important; width:64px; }
 .desglose-total td { border-top:1px solid #2a2f37; font-weight:600; }
+/* Ficha de producto: resumen arriba, archivos marcados, visor 3D, insumos por bloque. */
+section[id], article[id] { scroll-margin-top:16px; }
+.resumen-cuerpo { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start; }
+.resumen-foto img { width:120px; aspect-ratio:1; object-fit:cover; border-radius:10px; display:block; background:#0e1216; }
+.resumen-datos { flex:1 1 260px; min-width:0; }
+.resumen-cifras { display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:8px; }
+.cifra { display:flex; flex-direction:column; gap:2px; border:1px solid #2a2f37; border-radius:10px; padding:8px 10px; }
+.cifra:hover { border-color:#3b4350; background:#161b22; }
+.cifra strong { font-size:18px; }
+.archivo { display:flex; flex-direction:column; gap:4px; padding:8px 0; border-bottom:1px solid #1e242c; }
+.archivo:last-child { border-bottom:0; }
+.archivo-nombre { overflow-wrap:anywhere; }
+.badge[data-rol="Se fabrica"] { border-color:#2f9e6b; color:#82dcb2; }
+.badge[data-rol="Original"] { border-color:#3d6be0; color:#9dbaff; }
+.badge[data-rol="Prueba"] { border-style:dashed; color:#8b93a1; }
+.visor-3d { flex:1 1 100%; display:flex; flex-direction:column; gap:6px; }
+.visor-3d-lienzo { width:100%; min-height:240px; border-radius:10px; overflow:hidden; background:#0e1216; }
+.visor-3d-lienzo canvas { display:block; touch-action:none; }
+.grupo-insumos td { color:#c3cad4; font-weight:600; background:#161b22; }
+/* A list of rows: no dash, no hanging indent (those are .plain's, for running text). */
+.sin-vinetas { list-style:none; padding:0; margin:0; }
