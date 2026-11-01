@@ -183,7 +183,9 @@ function subcarpetas(dir: string): string[] {
 
 /**
  * A product's photos: `Fotos/` and its direct subfolders first, then images
- * loose in the folder itself. Shallow on purpose — the disk is slow.
+ * loose in the folder itself. Shallow on purpose — the disk is slow. A photo
+ * named as a cover ("… (portada ML).jpg") goes first, so it is the product's
+ * picture; the rest keep their order.
  */
 function fotosDe(carpeta: string): string[] {
   const abs = rutaDeProducto(carpeta);
@@ -194,7 +196,10 @@ function fotosDe(carpeta: string): string[] {
     ...subcarpetas(fotos).flatMap(imagenesEn),
     ...imagenesEn(abs)
   ];
-  return encontradas.slice(0, MAX_FOTOS_TARJETA).map(aRelativa);
+  const esPortada = (f: string) => /portada/i.test(basename(f));
+  return [...encontradas.filter(esPortada), ...encontradas.filter((f) => !esPortada(f))]
+    .slice(0, MAX_FOTOS_TARJETA)
+    .map(aRelativa);
 }
 
 export function listarProductos(): Producto[] {
