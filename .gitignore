@@ -1,5 +1,8 @@
 node_modules
 .next
+# Old builds set aside by hand (.next-old-2026-10-15) and the dev server's log.
+.next-old-*/
+*.log
 data/*.sqlite
 data/*.sqlite-*
 .env*
