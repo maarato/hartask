@@ -37,14 +37,17 @@ import {
 import { agrupar, marcasDe, ROLES, seVeEn3D } from '@/lib/micho/modelos';
 import {
   canalCompleto,
+  claseGanancia,
   cuenta,
   envioDe,
   enviosDe,
+  gananciaObjetivo,
+  gananciaPara,
   listarCanales,
-  margenObjetivo,
   paqueteDe,
   precioSugerido,
-  preciosDe
+  preciosDe,
+  textoGanancia
 } from '@/lib/micho/precios';
 import { disponiblesSet, movimientos, stockPorProducto } from '@/lib/micho/stock';
 import { fabricarAction, salidaProductoAction, venderSetAction } from '../../stock/actions';
@@ -129,10 +132,6 @@ const BLOQUES: { titulo: string; tipos: TipoInsumo[] }[] = [
   { titulo: 'Otros', tipos: ['Otro'] }
 ];
 
-function claseMargen(margen: number, objetivo: number): string {
-  return margen < 0 ? 'blocked' : margen < objetivo ? 'margen-bajo' : 'margen-ok';
-}
-
 /** Picks the variant the page shows; `ancla` is the section to land on. */
 function VarianteChips({
   slug,
@@ -205,7 +204,7 @@ export default async function ProductoPage({
   const precios = preciosDe(slug, varianteElegida);
   const envios = enviosDe(slug);
   const paquete = paqueteDe(slug);
-  const margen = margenObjetivo();
+  const ganancia = gananciaObjetivo();
   const grupos = agrupar(p.archivos, marcasDe(slug));
   const seFabrican = grupos.flatMap(([, l]) => l).filter((a) => a.rol === 'Se fabrica').length;
   const cajas = costeo?.lineas.filter((l) => l.tipo === 'Empaque').map((l) => l.insumo) ?? [];
@@ -311,7 +310,7 @@ export default async function ProductoPage({
                   const precio = precios.get(c.id);
                   const envio = envioDe(c, envios);
                   const r = precio !== undefined && elegida ? cuenta(precio, elegida.total, c, envio) : null;
-                  const sugerido = elegida ? precioSugerido(elegida.total, c, margen, envio) : null;
+                  const sugerido = elegida ? precioSugerido(elegida.total, c, ganancia, envio) : null;
                   return (
                     <li key={c.id} className="row small" style={{ margin: 0, gap: 6 }}>
                       <a href="#precio" className="task-link">
@@ -321,7 +320,7 @@ export default async function ProductoPage({
                         <>
                           <span>cobras {pesos(precio)}</span>
                           {r ? (
-                            <span className={claseMargen(r.margen, margen)}>
+                            <span className={claseGanancia(r.ganancia, r.costo, ganancia)}>
                               · te quedan {pesos(r.ganancia)} ({r.margen.toFixed(0)}%)
                             </span>
                           ) : null}
@@ -757,7 +756,12 @@ export default async function ProductoPage({
       <section className="card stack" id="precio">
         <header className="section-head">
           <h2>Envío y precio de venta</h2>
-          <span className="muted small">margen objetivo {margen}%</span>
+          <span className="muted small">
+            ganancia objetivo{' '}
+            {elegida
+              ? `${pesos(gananciaPara(elegida.total, ganancia))} (${textoGanancia(ganancia)})`
+              : textoGanancia(ganancia)}
+          </span>
           <Link href="/canales" className="muted small" style={{ marginLeft: 'auto' }}>
             Canales y comisiones →
           </Link>
@@ -920,7 +924,7 @@ export default async function ProductoPage({
                 {canales.map((c) => {
                   const precio = precios.get(c.id);
                   const envio = envioDe(c, envios);
-                  const sugerido = elegida ? precioSugerido(elegida.total, c, margen, envio) : null;
+                  const sugerido = elegida ? precioSugerido(elegida.total, c, ganancia, envio) : null;
                   const r = precio !== undefined && elegida ? cuenta(precio, elegida.total, c, envio) : null;
                   return (
                     <tr key={c.id}>
@@ -972,7 +976,7 @@ export default async function ProductoPage({
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={r && r.ganancia < 0 ? 'blocked' : undefined}>
                         {r ? <strong>{pesos(r.ganancia)}</strong> : '—'}
                       </td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={r ? claseMargen(r.margen, margen) : undefined}>
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={r ? claseGanancia(r.ganancia, r.costo, ganancia) : undefined}>
                         {r ? `${r.margen.toFixed(0)}%` : '—'}
                       </td>
                     </tr>
@@ -986,8 +990,12 @@ export default async function ProductoPage({
           <span className="small margen-bajo">El costeo está incompleto (algún insumo sin precio): lo que te queda es menos.</span>
         ) : null}
         <span className="muted small">
-          Sugerido = (costo + cargo fijo + envío) ÷ (1 − comisión − retenciones ÷ 1.16 − margen), redondeado hacia
-          arriba. Deja vacío “Cobras” si no lo vendes en ese canal. El desglose por canal está en la{' '}
+          Sugerido = (costo + ganancia objetivo + cargo fijo + envío) ÷ (1 − comisión − retenciones ÷ 1.16), redondeado
+          hacia arriba; la ganancia objetivo se cambia en{' '}
+          <Link href="/canales" className="task-link">
+            Canales
+          </Link>
+          . Deja vacío “Cobras” si no lo vendes en ese canal. El desglose por canal está en la{' '}
           <Link
             href={`/calculadora?t=utilidad&prod=${slug}${varianteElegida ? `&var=${encodeURIComponent(varianteElegida)}` : ''}`}
             className="task-link"

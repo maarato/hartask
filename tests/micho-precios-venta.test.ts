@@ -4,12 +4,14 @@ import {
   canalCompleto,
   crearCanal,
   crearCanalesBasicos,
+  claseGanancia,
   cuenta,
-  fijarMargenObjetivo,
+  fijarGananciaObjetivo,
   fijarPrecio,
+  GANANCIA_POR_DEFECTO,
+  gananciaObjetivo,
+  gananciaPara,
   listarCanales,
-  margenObjetivo,
-  MARGEN_POR_DEFECTO,
   moverCanal,
   precioSugerido,
   preciosDe
@@ -17,6 +19,8 @@ import {
 import { resetDb } from './helpers';
 
 beforeEach(() => resetDb());
+
+const G = { fija: 45, pctCosto: 20 };
 
 describe('precio de venta', () => {
   it('lo que deja un precio: comisión %, cargo fijo, envío y costo', () => {
@@ -45,9 +49,9 @@ describe('precio de venta', () => {
 
     // The parcel decides shipping: a calculation can pass its own.
     expect(cuenta(289, 0, clasica, 41).recibes).toBeCloseTo(166.34 + 26.6, 2);
-    const sugerido = precioSugerido(60, clasica, 30)!;
-    expect(cuenta(sugerido, 60, clasica).margen).toBeGreaterThanOrEqual(30);
-    expect(cuenta(sugerido - 1, 60, clasica).margen).toBeLessThan(30);
+    const sugerido = precioSugerido(60, clasica, G)!;
+    expect(cuenta(sugerido, 60, clasica).ganancia).toBeGreaterThanOrEqual(gananciaPara(60, G));
+    expect(cuenta(sugerido - 1, 60, clasica).ganancia).toBeLessThan(gananciaPara(60, G));
   });
 
   it('mueve un canal para dejar juntas sus variantes', () => {
@@ -60,16 +64,35 @@ describe('precio de venta', () => {
     expect(listarCanales()[0].nombre).toBe('Mercado Libre');
   });
 
-  it('el sugerido deja justo el margen objetivo (redondeado hacia arriba)', () => {
+  it('el sugerido deja justo la ganancia objetivo: fija + % del costo (redondeado hacia arriba)', () => {
     const ml = crearCanal({ nombre: 'ML', comision_pct: 15, cargo_fijo: 25, envio: 10 });
-    const sugerido = precioSugerido(50, ml, 30)!;
-    expect(sugerido).toBe(Math.ceil(85 / 0.55));
-    expect(cuenta(sugerido, 50, ml).margen).toBeGreaterThanOrEqual(30);
+    // $50 of cost should leave $45 + $10.
+    const sugerido = precioSugerido(50, ml, G)!;
+    expect(sugerido).toBe(Math.ceil((50 + 55 + 25 + 10) / 0.85));
+    expect(cuenta(sugerido, 50, ml).ganancia).toBeGreaterThanOrEqual(55);
+    expect(claseGanancia(cuenta(sugerido, 50, ml).ganancia, 50, G)).toBe('margen-ok');
+    expect(claseGanancia(54, 50, G)).toBe('margen-bajo');
+    expect(claseGanancia(-1, 50, G)).toBe('blocked');
   });
 
-  it('no hay precio posible si comisión + margen llegan a 100%', () => {
-    const caro = crearCanal({ nombre: 'Caro', comision_pct: 80 });
-    expect(precioSugerido(10, caro, 20)).toBeNull();
+  it('cuadra con los precios que ya se pusieron a mano en ML Premium', () => {
+    const premium = crearCanal({
+      nombre: 'Mercado Libre Premium',
+      comision_pct: 14.5,
+      cargo_fijo: 0,
+      envio: 67.6,
+      retencion_isr_pct: 2.5,
+      retencion_iva_pct: 8
+    });
+    // Autoesculpiéndose 24 cm: $208.33 of cost, $84.48 of shipping in a 30×30×20 box; sells for $499.
+    expect(precioSugerido(208.33, premium, G, 84.48)).toBe(497);
+    // Gato escultura F 21 cm: $133 of cost, the usual shipping; sells for $349.
+    expect(precioSugerido(133, premium, G)).toBe(357);
+  });
+
+  it('no hay precio posible si lo que se queda el canal llega a 100%', () => {
+    const caro = crearCanal({ nombre: 'Caro', comision_pct: 100 });
+    expect(precioSugerido(10, caro, G)).toBeNull();
   });
 
   it('las tarifas desconocidas cuentan como 0 y el canal sale incompleto', () => {
@@ -78,10 +101,10 @@ describe('precio de venta', () => {
     const canales = listarCanales();
     expect(canales.map((c) => c.nombre)).toEqual(['Mercado Libre', 'Instagram', 'Tiendanube']);
     expect(canales.every((c) => c.comision_pct === null && !canalCompleto(c))).toBe(true);
-    expect(precioSugerido(70, canales[1], 30)).toBe(100);
+    expect(precioSugerido(70, canales[1], G)).toBe(70 + 45 + 14);
   });
 
-  it('guarda, quita y borra precios con su canal; el margen tiene un valor por defecto', () => {
+  it('guarda, quita y borra precios con su canal; la ganancia objetivo tiene un valor por defecto', () => {
     const ig = crearCanal({ nombre: 'IG' });
     fijarPrecio('laser-huacal', ig.id, 250);
     expect(preciosDe('laser-huacal').get(ig.id)).toBe(250);
@@ -90,8 +113,10 @@ describe('precio de venta', () => {
     fijarPrecio('laser-huacal', ig.id, 260);
     expect(borrarCanal(ig.id)).toBe(1);
 
-    expect(margenObjetivo()).toBe(MARGEN_POR_DEFECTO);
-    fijarMargenObjetivo(40);
-    expect(margenObjetivo()).toBe(40);
+    expect(gananciaObjetivo()).toEqual(GANANCIA_POR_DEFECTO);
+    fijarGananciaObjetivo({ fija: 60, pctCosto: 0 });
+    expect(gananciaObjetivo()).toEqual({ fija: 60, pctCosto: 0 });
+    fijarGananciaObjetivo({ fija: 45, pctCosto: 25 });
+    expect(gananciaObjetivo()).toEqual({ fija: 45, pctCosto: 25 });
   });
 });

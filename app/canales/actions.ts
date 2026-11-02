@@ -6,7 +6,7 @@ import {
   borrarCanal,
   crearCanal,
   crearCanalesBasicos,
-  fijarMargenObjetivo,
+  fijarGananciaObjetivo,
   moverCanal,
   type DatosCanal
 } from '@/lib/micho/precios';
@@ -99,9 +99,11 @@ export async function crearCanalesBasicosAction(): Promise<void> {
   refrescar();
 }
 
-export async function margenAction(formData: FormData): Promise<void> {
-  const pct = numero(formData, 'margen');
-  if (pct === null || pct >= 100) return;
-  fijarMargenObjetivo(pct);
+/** The profit each sale should leave: a fixed amount plus a share of the cost. Both are needed. */
+export async function gananciaAction(formData: FormData): Promise<void> {
+  const fija = numero(formData, 'fija');
+  const pctCosto = numero(formData, 'pct_costo');
+  if (fija === null || pctCosto === null) return;
+  fijarGananciaObjetivo({ fija, pctCosto });
   refrescar();
 }

@@ -5,11 +5,14 @@ import { cantidad, costoDeVariante, costeoDe, pesos, todosLosCosteos } from '@/l
 import {
   type Canal,
   canalCompleto,
+  claseGanancia,
   cuenta,
-  type Cuenta,
+  type GananciaObjetivo,
+  gananciaObjetivo,
+  gananciaPara,
   listarCanales,
-  margenObjetivo,
   precioSugerido,
+  textoGanancia,
   preciosDe,
   envioDe,
   enviosDe
@@ -33,10 +36,6 @@ function Fila({ etiqueta, detalle, monto, clase }: { etiqueta: string; detalle?:
 
 const menos = (n: number) => `−${pesos(n)}`;
 
-function claseMargen(r: Cuenta, objetivo: number): string {
-  return r.margen < 0 ? 'blocked' : r.margen < objetivo ? 'margen-bajo' : 'margen-ok';
-}
-
 function Tarjeta({
   c,
   precio,
@@ -44,7 +43,7 @@ function Tarjeta({
   costo,
   envio,
   envioTexto,
-  margen,
+  ganancia,
   slug,
   variante
 }: {
@@ -54,13 +53,13 @@ function Tarjeta({
   costo: number | null;
   envio: number;
   envioTexto: string;
-  margen: number;
+  ganancia: GananciaObjetivo;
   slug: string | null;
   /** The product's variant being priced, when its variants take different things. */
   variante: string | null;
 }) {
   const r = precio !== null ? cuenta(precio, costo ?? 0, c, envio) : null;
-  const sugerido = costo !== null ? precioSugerido(costo, c, margen, envio) : null;
+  const sugerido = costo !== null ? precioSugerido(costo, c, ganancia, envio) : null;
   return (
     <article className="card stack utilidad-canal">
       <header className="section-head">
@@ -122,7 +121,7 @@ function Tarjeta({
                 <td>
                   <strong>Utilidad</strong>
                 </td>
-                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={costo === null ? 'muted' : claseMargen(r, margen)}>
+                <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={costo === null ? 'muted' : claseGanancia(r.ganancia, costo, ganancia)}>
                   <strong>{costo === null ? '—' : pesos(r.ganancia)}</strong>
                   {costo === null ? null : <div className="small">margen {r.margen.toFixed(1)}%</div>}
                 </td>
@@ -130,8 +129,14 @@ function Tarjeta({
             </>
           ) : null}
           <Fila
-            etiqueta={`Precio para ${margen}% de margen`}
-            detalle={sugerido === null && costo !== null ? 'con estas tarifas ningún precio alcanza' : undefined}
+            etiqueta="Precio sugerido"
+            detalle={
+              costo === null
+                ? undefined
+                : sugerido === null
+                  ? 'con estas tarifas ningún precio alcanza'
+                  : `para ganar ${pesos(gananciaPara(costo, ganancia))}`
+            }
             monto={sugerido === null ? '—' : pesos(sugerido)}
           />
         </tbody>
@@ -167,7 +172,7 @@ function Tarjeta({
  */
 export function Utilidad({ v }: { v: (k: string) => string }) {
   const canales = listarCanales();
-  const margen = margenObjetivo();
+  const ganancia = gananciaObjetivo();
   const productos = listarProductos().filter((p) => p.slug);
   const costeos = todosLosCosteos();
   const slug = productos.some((p) => p.slug === v('prod')) ? v('prod') : null;
@@ -282,7 +287,7 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
                       ? 'el de este producto'
                       : 'el de siempre del canal'
                 }
-                margen={margen}
+                ganancia={ganancia}
                 slug={slug}
                 variante={variante}
               />
@@ -295,7 +300,7 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
         </p>
       )}
       <span className="muted small">
-        Margen = utilidad ÷ precio. El objetivo ({margen}%) se cambia en{' '}
+        Margen = utilidad ÷ precio. El sugerido deja la ganancia objetivo ({textoGanancia(ganancia)}), que se cambia en{' '}
         <Link href="/canales" className="task-link">
           Canales
         </Link>

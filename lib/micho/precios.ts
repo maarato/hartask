@@ -4,7 +4,7 @@ import { getDb } from '@/lib/db/client';
  * Selling price per channel. A channel takes a percentage of the price, may
  * charge a fixed fee per sale, may withhold taxes, and the seller may absorb
  * shipping. Given a product's production cost, that is enough to say what a
- * price leaves and what price leaves the target margin. Each channel is its own
+ * price leaves and what price leaves the target profit. Each channel is its own
  * calculation, side by side: Mercado Libre Clásica and Premium are two of them.
  *
  * Nothing here guesses a channel's rates: unknown values stay null and count
@@ -34,7 +34,24 @@ export type Canal = {
 /** The channels the business sells on, created empty: their rates are the owner's to fill in. */
 export const CANALES_BASICOS = ['Mercado Libre', 'Instagram', 'Tiendanube'];
 
-export const MARGEN_POR_DEFECTO = 30;
+/**
+ * What each sale should leave once the production cost and the channel are
+ * paid: a fixed amount plus a share of the cost.
+ */
+export type GananciaObjetivo = {
+  /** MXN per sale, whatever the product. */
+  fija: number;
+  /** Percentage of the production cost on top. */
+  pctCosto: number;
+};
+
+/**
+ * $45 + 20% of the cost is what the prices set by hand come to: seven products
+ * on Mercado Libre, all within ±$25 of it (2026-11-02). A fixed margin on the
+ * price missed them by more, since big pieces sell for less than their cost
+ * would ask.
+ */
+export const GANANCIA_POR_DEFECTO: GananciaObjetivo = { fija: 45, pctCosto: 20 };
 
 /**
  * Prices include IVA; withholdings are taken from the price before it, as
@@ -121,25 +138,49 @@ export function crearCanalesBasicos(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Target margin
+// Target profit
 // ---------------------------------------------------------------------------
 
-/** Target margin as a percentage of the sale price. */
-export function margenObjetivo(): number {
-  const fila = getDb().prepare(`SELECT valor FROM micho_config WHERE clave = 'margen_objetivo'`).get() as
-    | { valor: string }
-    | undefined;
-  const n = Number(fila?.valor);
-  return fila && Number.isFinite(n) ? n : MARGEN_POR_DEFECTO;
+const CLAVES_GANANCIA = { fija: 'ganancia_fija', pctCosto: 'ganancia_pct_costo' } as const;
+
+export function gananciaObjetivo(): GananciaObjetivo {
+  const leer = (clave: string, porDefecto: number) => {
+    const fila = getDb().prepare(`SELECT valor FROM micho_config WHERE clave = ?`).get(clave) as
+      | { valor: string }
+      | undefined;
+    const n = Number(fila?.valor);
+    return fila && Number.isFinite(n) ? n : porDefecto;
+  };
+  return {
+    fija: leer(CLAVES_GANANCIA.fija, GANANCIA_POR_DEFECTO.fija),
+    pctCosto: leer(CLAVES_GANANCIA.pctCosto, GANANCIA_POR_DEFECTO.pctCosto)
+  };
 }
 
-export function fijarMargenObjetivo(pct: number): void {
-  getDb()
-    .prepare(
-      `INSERT INTO micho_config (clave, valor) VALUES ('margen_objetivo', ?)
-       ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor`
-    )
-    .run(String(pct));
+export function fijarGananciaObjetivo(g: GananciaObjetivo): void {
+  const db = getDb();
+  const fijar = db.prepare(
+    `INSERT INTO micho_config (clave, valor) VALUES (?, ?) ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor`
+  );
+  db.transaction(() => {
+    fijar.run(CLAVES_GANANCIA.fija, String(g.fija));
+    fijar.run(CLAVES_GANANCIA.pctCosto, String(g.pctCosto));
+  })();
+}
+
+/** What a product of this production cost should leave per sale. */
+export function gananciaPara(costo: number, g: GananciaObjetivo): number {
+  return g.fija + (costo * g.pctCosto) / 100;
+}
+
+/** "$45 + 20% del costo", for the pages. */
+export function textoGanancia(g: GananciaObjetivo): string {
+  return `$${g.fija} + ${g.pctCosto}% del costo`;
+}
+
+/** Whether a sale's profit is a loss, short of the target, or at it. */
+export function claseGanancia(ganancia: number, costo: number, g: GananciaObjetivo): string {
+  return ganancia < 0 ? 'blocked' : ganancia < gananciaPara(costo, g) ? 'margen-bajo' : 'margen-ok';
 }
 
 // ---------------------------------------------------------------------------
@@ -356,22 +397,23 @@ export function cuenta(precio: number, costo: number, canal: Canal, envio: numbe
 }
 
 /**
- * The price that leaves the target margin on a channel, rounded up to a whole
- * peso. Null when the channel's percentages and the margin together reach
- * 100%, where no price can work.
+ * The price that leaves the target profit on a channel, rounded up to a whole
+ * peso. Null when the channel's percentages reach 100%, where no price can
+ * work.
  *
- *   precio = (costo + cargo fijo + envío) / (1 − comisión% − retenciones% ÷ 1.16 − margen%)
+ *   precio = (costo + ganancia + cargo fijo + envío) / (1 − comisión% − retenciones% ÷ 1.16)
+ *   ganancia = fija + % del costo
  */
 export function precioSugerido(
   costo: number,
   canal: Canal,
-  margenPct: number,
+  objetivo: GananciaObjetivo,
   envio: number = canal.envio ?? 0
 ): number | null {
   const retenciones = ((canal.retencion_isr_pct ?? 0) + (canal.retencion_iva_pct ?? 0)) / 100 / (1 + IVA);
-  const resto = 1 - (canal.comision_pct ?? 0) / 100 - retenciones - margenPct / 100;
+  const resto = 1 - (canal.comision_pct ?? 0) / 100 - retenciones;
   if (resto <= 0) return null;
-  return Math.ceil((costo + (canal.cargo_fijo ?? 0) + envio) / resto);
+  return Math.ceil((costo + gananciaPara(costo, objetivo) + (canal.cargo_fijo ?? 0) + envio) / resto);
 }
 
 /** Whether the channel's rates are all written down; the maths treats a missing one as 0. */

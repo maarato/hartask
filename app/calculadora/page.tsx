@@ -20,7 +20,7 @@ import {
 } from '@/lib/micho/calculadora';
 import { cantidad, type Insumo, listarInsumos, nombreInsumo, pesos, tieneStock, TIPOS_INSUMO } from '@/lib/micho/costos';
 import { listarMaquinas } from '@/lib/micho/maquinas';
-import { canalCompleto, listarCanales, margenObjetivo, precioSugerido } from '@/lib/micho/precios';
+import { canalCompleto, gananciaObjetivo, gananciaPara, listarCanales, precioSugerido, textoGanancia } from '@/lib/micho/precios';
 import { ajustesAction, guardarEnProductoAction } from './actions';
 import { Utilidad } from './utilidad';
 
@@ -92,7 +92,7 @@ export default async function CalculadoraPage({ searchParams }: { searchParams: 
   const mano = insumoManoObra();
   const r = hayAlgo(e) ? calcular(e, datosCalculo(e)) : null;
   const canales = listarCanales();
-  const margen = margenObjetivo();
+  const ganancia = gananciaObjetivo();
   const productos = listarProductos().filter((x) => x.slug);
   const q = new URLSearchParams(
     Object.entries(params).flatMap(([k, x]) => (x === undefined ? [] : (Array.isArray(x) ? x : [x]).map((y) => [k, y])))
@@ -331,11 +331,14 @@ export default async function CalculadoraPage({ searchParams }: { searchParams: 
           {canales.length ? (
             <>
               <h3 className="calc-sub">
-                Precio sugerido <span className="muted small">margen objetivo {margen}%</span>
+                Precio sugerido{' '}
+                <span className="muted small">
+                  para ganar {pesos(gananciaPara(r.porPieza, ganancia))} ({textoGanancia(ganancia)})
+                </span>
               </h3>
               <div className="row" style={{ margin: 0, gap: 16 }}>
                 {canales.map((c) => {
-                  const s = precioSugerido(r.porPieza, c, margen);
+                  const s = precioSugerido(r.porPieza, c, ganancia);
                   return (
                     <span key={c.id} className="stack" style={{ gap: 2 }}>
                       <span className="muted small">{c.nombre}</span>

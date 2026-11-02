@@ -4,8 +4,9 @@ import {
   canalCompleto,
   CANALES_BASICOS,
   cuenta,
+  gananciaObjetivo,
+  gananciaPara,
   listarCanales,
-  margenObjetivo,
   preciosPorCanal
 } from '@/lib/micho/precios';
 import {
@@ -13,7 +14,7 @@ import {
   borrarCanalAction,
   crearCanalAction,
   crearCanalesBasicosAction,
-  margenAction,
+  gananciaAction,
   moverCanalAction
 } from './actions';
 
@@ -52,7 +53,7 @@ function Campos({ c }: { c?: Canal }) {
 
 export default function CanalesPage() {
   const canales = listarCanales();
-  const margen = margenObjetivo();
+  const ganancia = gananciaObjetivo();
   const usos = preciosPorCanal();
 
   return (
@@ -63,17 +64,24 @@ export default function CanalesPage() {
       </header>
 
       <section className="card stack">
-        <h2>Margen objetivo</h2>
-        <form action={margenAction} className="row" style={{ margin: 0 }}>
+        <h2>Ganancia objetivo</h2>
+        <form action={gananciaAction} className="row" style={{ margin: 0 }}>
           <label className="row campo-num">
-            <input name="margen" inputMode="decimal" defaultValue={margen} aria-label="Margen objetivo" />
-            <span className="muted small">% del precio de venta</span>
+            <span className="muted small">$</span>
+            <input name="fija" inputMode="decimal" defaultValue={ganancia.fija} required aria-label="Ganancia fija por venta" />
+          </label>
+          <label className="row campo-num">
+            <span className="muted small">+</span>
+            <input name="pct_costo" inputMode="decimal" defaultValue={ganancia.pctCosto} required aria-label="Ganancia en porcentaje del costo" />
+            <span className="muted small">% del costo</span>
           </label>
           <button type="submit">Guardar</button>
         </form>
         <span className="muted small">
           Lo que quieres que te quede de cada venta después de pagar el costo de producción y lo que se lleva el canal
-          (comisión, cargo fijo, envío e impuestos). Con esto se calcula el precio sugerido.
+          (comisión, cargo fijo, envío e impuestos). Con esto se calcula el precio sugerido: un producto de $150 de
+          costo tiene que dejar {pesos(gananciaPara(150, ganancia))}. $45 + 20% es lo que dan los precios que ya
+          pusiste a mano (7 productos de ML, nov 2026).
         </span>
       </section>
 
