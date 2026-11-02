@@ -12,6 +12,7 @@ import {
   moverProducto,
   venderSet,
   quitarStockMaterial,
+  VarianteFaltante,
   type Motivo
 } from '@/lib/micho/stock';
 
@@ -79,10 +80,17 @@ export async function fabricarAction(formData: FormData): Promise<void> {
   const slug = text(formData, 'slug');
   const piezas = numero(formData, 'piezas');
   if (!productoValido(slug) || !piezas || piezas <= 0 || !Number.isInteger(piezas)) return;
-  const negativos = fabricar(slug, text(formData, 'variante'), piezas, formData.get('descontar') === 'on', text(formData, 'nota'));
+  const volver = text(formData, 'volver');
+  let negativos;
+  try {
+    negativos = fabricar(slug, text(formData, 'variante'), piezas, formData.get('descontar') === 'on', text(formData, 'nota'));
+  } catch (e) {
+    if (!(e instanceof VarianteFaltante)) throw e;
+    if (volver?.startsWith('/')) redirect(`${volver}${volver.includes('?') ? '&' : '?'}aviso_stock=${encodeURIComponent(e.message)}`);
+    return;
+  }
   refrescar();
   // Tell the page which materials went below zero, so the count can be fixed.
-  const volver = text(formData, 'volver');
   if (volver?.startsWith('/') && negativos.length) {
     redirect(`${volver}${volver.includes('?') ? '&' : '?'}faltan=${encodeURIComponent(negativos.map((n) => `${n.insumo}${n.color ? ` ${n.color}` : ''}`).join(', '))}`);
   }

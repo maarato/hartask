@@ -106,7 +106,9 @@ export function moverCanal(id: number, direccion: -1 | 1): void {
 export function borrarCanal(id: number): number {
   const db = getDb();
   return db.transaction(() => {
-    const n = db.prepare(`DELETE FROM micho_precios WHERE canal_id = ?`).run(id).changes;
+    const n =
+      db.prepare(`DELETE FROM micho_precios WHERE canal_id = ?`).run(id).changes +
+      db.prepare(`DELETE FROM micho_precios_variantes WHERE canal_id = ?`).run(id).changes;
     db.prepare(`DELETE FROM micho_producto_envios WHERE canal_id = ?`).run(id);
     db.prepare(`DELETE FROM micho_canales WHERE id = ?`).run(id);
     return n;
@@ -159,13 +161,69 @@ export function todosLosPrecios(): Map<string, Map<number, number>> {
   return out;
 }
 
-export function preciosDe(slug: string): Map<number, number> {
-  return todosLosPrecios().get(slug) ?? new Map();
+type PrecioVariante = { slug: string; variante: string; canal_id: number; precio: number };
+
+function preciosDeVariantes(slug?: string): PrecioVariante[] {
+  const db = getDb();
+  return (
+    slug
+      ? db.prepare(`SELECT slug, variante, canal_id, precio FROM micho_precios_variantes WHERE slug = ?`).all(slug)
+      : db.prepare(`SELECT slug, variante, canal_id, precio FROM micho_precios_variantes`).all()
+  ) as PrecioVariante[];
 }
 
-/** Sets the price a product sells for on a channel; null removes it. */
-export function fijarPrecio(slug: string, canalId: number, precio: number | null): void {
+/**
+ * canal_id → price. With `variante`, that variant's own prices: a product whose
+ * variants take different things is priced per variant.
+ */
+export function preciosDe(slug: string, variante?: string | null): Map<number, number> {
+  const v = variante?.trim().toLowerCase();
+  if (!v) return todosLosPrecios().get(slug) ?? new Map();
+  return new Map(
+    preciosDeVariantes(slug)
+      .filter((p) => p.variante.toLowerCase() === v)
+      .map((p) => [p.canal_id, p.precio])
+  );
+}
+
+/**
+ * Every price each product sells for, on any channel and, for the variants it
+ * still has (`variantes`: slug → names), in any of them; for the price range on
+ * cards.
+ */
+export function listasDePrecios(variantes: (slug: string) => string[]): Map<string, number[]> {
+  const out = new Map<string, number[]>();
+  const poner = (slug: string, precio: number) => out.set(slug, [...(out.get(slug) ?? []), precio]);
+  for (const [slug, porCanal] of todosLosPrecios()) for (const precio of porCanal.values()) poner(slug, precio);
+  for (const p of preciosDeVariantes()) {
+    if (variantes(p.slug).some((n) => n.toLowerCase() === p.variante.toLowerCase())) poner(p.slug, p.precio);
+  }
+  return out;
+}
+
+/** How many prices each channel has, products and variants together. */
+export function preciosPorCanal(): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const porCanal of todosLosPrecios().values()) for (const id of porCanal.keys()) out.set(id, (out.get(id) ?? 0) + 1);
+  for (const p of preciosDeVariantes()) out.set(p.canal_id, (out.get(p.canal_id) ?? 0) + 1);
+  return out;
+}
+
+/** Sets the price a product, or one of its variants, sells for on a channel; null removes it. */
+export function fijarPrecio(slug: string, canalId: number, precio: number | null, variante?: string | null): void {
   const db = getDb();
+  const v = variante?.trim();
+  if (v) {
+    if (precio === null) {
+      db.prepare(`DELETE FROM micho_precios_variantes WHERE slug = ? AND variante = ? AND canal_id = ?`).run(slug, v, canalId);
+      return;
+    }
+    db.prepare(
+      `INSERT INTO micho_precios_variantes (slug, variante, canal_id, precio) VALUES (?, ?, ?, ?)
+       ON CONFLICT(slug, variante, canal_id) DO UPDATE SET precio = excluded.precio, updated_at = CURRENT_TIMESTAMP`
+    ).run(slug, v, canalId, precio);
+    return;
+  }
   if (precio === null) {
     db.prepare(`DELETE FROM micho_precios WHERE slug = ? AND canal_id = ?`).run(slug, canalId);
     return;

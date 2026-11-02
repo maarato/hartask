@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { listarProductos, rutaDeProducto } from '@/lib/micho/catalogo';
-import { agregarLinea, borrarLinea, costeoDe, listarInsumos, nombreInsumo } from '@/lib/micho/costos';
+import { agregarLinea, borrarLinea, costeoDe, listarInsumos, mismaVariante, nombreInsumo } from '@/lib/micho/costos';
 import { marcarArchivo } from '@/lib/micho/modelos';
 import { enviosDe, fijarEnvio, fijarPrecio, listarCanales, preciosDe } from '@/lib/micho/precios';
 
@@ -11,23 +11,44 @@ export const dynamic = 'force-dynamic';
 type Ctx = { params: Promise<{ slug: string }> };
 
 type Body = {
-  lineas?: { insumo?: string; insumo_id?: number; cantidad?: number; color?: string | null; nota?: string | null }[];
-  precios?: { canal?: string; canal_id?: number; precio?: number | null; envio?: number | null }[];
+  lineas?: {
+    insumo?: string;
+    insumo_id?: number;
+    cantidad?: number;
+    color?: string | null;
+    nota?: string | null;
+    variante?: string | null;
+  }[];
+  precios?: { canal?: string; canal_id?: number; variante?: string | null; precio?: number | null; envio?: number | null }[];
   archivos?: { archivo?: string; rol?: string | null; nota?: string | null }[];
 };
 
-/** The product's costing and, per channel, its rates with this product's price and shipping. */
+/**
+ * The product's costing and, per channel, its rates with this product's price
+ * and shipping; with variants, each one's cost and price per channel too.
+ */
 function estado(slug: string) {
+  const costeo = costeoDe(slug);
   const precios = preciosDe(slug);
   const envios = enviosDe(slug);
+  const canales = listarCanales();
   return {
     slug,
-    costeo: costeoDe(slug),
-    canales: listarCanales().map((c) => ({
+    costeo,
+    canales: canales.map((c) => ({
       ...c,
       precio: precios.get(c.id) ?? null,
       envio_producto: envios.get(c.id) ?? null
-    }))
+    })),
+    variantes: (costeo?.variantes ?? []).map((v) => {
+      const suyos = preciosDe(slug, v.nombre);
+      return {
+        nombre: v.nombre,
+        total: v.total,
+        completo: v.completo,
+        precios: canales.filter((c) => suyos.has(c.id)).map((c) => ({ canal: c.nombre, precio: suyos.get(c.id)! }))
+      };
+    })
   };
 }
 
@@ -41,9 +62,12 @@ export async function GET(_req: Request, { params }: Ctx) {
 
 /**
  * Writes what an agent worked out about a product, as the forms on its page do.
- * A line replaces the product's line for that same supply, so sending it again
- * does not count it twice (cantidad 0 removes it). A price sets that channel's
- * price, and its shipping when `envio` is sent (null: the channel's usual one).
+ * A line replaces the product's line for that same supply and variant, so
+ * sending it again does not count it twice (cantidad 0 removes it); `variante`
+ * makes it a line only that variant takes. A price sets that channel's price,
+ * for one variant when `variante` is sent (one the product has, or gets in this
+ * same request), and its shipping when `envio` is sent (null: the channel's
+ * usual one).
  * A file gets its mark ("Se fabrica"...). Everything is checked before anything
  * is written.
  */
@@ -61,13 +85,27 @@ export async function POST(request: Request, { params }: Ctx) {
     const insumo = insumos.find((i) => i.id === l.insumo_id || nombreInsumo(i) === nombre || i.nombre === nombre);
     if (!insumo) errores.push(`insumo desconocido: ${nombre ?? l.insumo_id}`);
     if (typeof l.cantidad !== 'number' || !(l.cantidad >= 0)) errores.push(`cantidad no válida para ${nombre ?? l.insumo_id}`);
-    return { insumoId: insumo?.id ?? 0, cantidad: l.cantidad ?? 0, color: l.color ?? null, nota: l.nota ?? null };
+    return {
+      insumoId: insumo?.id ?? 0,
+      cantidad: l.cantidad ?? 0,
+      color: l.color ?? null,
+      nota: l.nota ?? null,
+      variante: l.variante?.trim() || null
+    };
   });
+  // Variants it has, plus the ones this request adds, in their first spelling.
+  const conVariante = [
+    ...(costeoDe(slug)?.variantes.map((v) => v.nombre) ?? []),
+    ...lineas.filter((l) => l.variante && l.cantidad > 0).map((l) => l.variante!)
+  ];
+  const variante = (nombre: string | null | undefined) => conVariante.find((n) => mismaVariante(n, nombre)) ?? null;
   const canales = listarCanales();
   const precios = (body.precios ?? []).map((p) => {
     const canal = canales.find((c) => c.id === p.canal_id || c.nombre === p.canal?.trim());
     if (!canal) errores.push(`canal desconocido: ${p.canal ?? p.canal_id}`);
-    return { canalId: canal?.id ?? 0, precio: p.precio ?? null, envio: p.envio };
+    const v = p.variante?.trim() ? variante(p.variante) : null;
+    if (p.variante?.trim() && !v) errores.push(`variante desconocida: ${p.variante} (no hay líneas con esa variante)`);
+    return { canalId: canal?.id ?? 0, variante: v, precio: p.precio ?? null, envio: p.envio };
   });
   const archivos = (body.archivos ?? []).map((a) => {
     const archivo = a.archivo?.trim().replace(/\\/g, '/') ?? '';
@@ -79,11 +117,12 @@ export async function POST(request: Request, { params }: Ctx) {
 
   const actuales = costeoDe(slug)?.lineas ?? [];
   for (const l of lineas) {
-    for (const vieja of actuales.filter((a) => a.insumo_id === l.insumoId)) borrarLinea(vieja.id);
-    if (l.cantidad > 0) agregarLinea(slug, l);
+    const v = l.variante ? variante(l.variante) ?? l.variante : null;
+    for (const vieja of actuales.filter((a) => a.insumo_id === l.insumoId && mismaVariante(a.variante, v))) borrarLinea(vieja.id);
+    if (l.cantidad > 0) agregarLinea(slug, { ...l, variante: v });
   }
   for (const p of precios) {
-    fijarPrecio(slug, p.canalId, p.precio !== null && p.precio > 0 ? p.precio : null);
+    fijarPrecio(slug, p.canalId, p.precio !== null && p.precio > 0 ? p.precio : null, p.variante);
     // Left out: shipping stays as it was. 0 is a real answer (the buyer pays).
     if (p.envio !== undefined) fijarEnvio(slug, p.canalId, p.envio !== null && p.envio >= 0 ? p.envio : null);
   }

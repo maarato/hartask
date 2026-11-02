@@ -46,12 +46,27 @@ export type Linea = {
   cantidad: number;
   color: string | null;
   nota: string | null;
+  /** The only variant that takes this line; null when every variant does. */
+  variante: string | null;
   insumo: string;
   tipo: TipoInsumo;
   unidad: string;
   precio: number | null;
   /** cantidad × precio, or null when the supply has no price yet. */
   subtotal: number | null;
+};
+
+/**
+ * A version of the product that takes something different: the dog-poop bag
+ * holder with 3 carabiners instead of 10 velcro strips. It takes the lines
+ * every variant takes plus its own.
+ */
+export type CostoVariante = {
+  nombre: string;
+  lineas: Linea[];
+  /** Its lines and the product's pieces that have a price. */
+  total: number;
+  completo: boolean;
 };
 
 /** A product that is a piece of this one, with what it costs. */
@@ -69,13 +84,18 @@ export type CostoPieza = Pieza & {
 };
 
 export type Costeo = {
+  /** Every line, the ones all variants take and each variant's own. */
   lineas: Linea[];
   /** Products this one is made of (a set), each with its cost. */
   piezas: CostoPieza[];
-  /** Sum of the lines and pieces that have a price. */
+  /** Sum of the lines and pieces that have a price; with variants, the cheapest variant's. */
   total: number;
+  /** With variants, the dearest variant's total; the same as `total` otherwise. */
+  hasta: number;
   /** False when some supply or piece has no price: the total is then a floor. */
   completo: boolean;
+  /** In the order their first line was added; empty when every unit takes the same. */
+  variantes: CostoVariante[];
 };
 
 /** What the empty catalogue offers to create, without guessing any price. */
@@ -215,11 +235,36 @@ export function crearInsumosBasicos(): void {
 
 export function agregarLinea(
   slug: string,
-  datos: { insumoId: number; cantidad: number; color?: string | null; nota?: string | null }
+  datos: { insumoId: number; cantidad: number; color?: string | null; nota?: string | null; variante?: string | null }
 ): void {
   getDb()
-    .prepare(`INSERT INTO micho_producto_insumos (slug, insumo_id, cantidad, color, nota) VALUES (?, ?, ?, ?, ?)`)
-    .run(slug, datos.insumoId, datos.cantidad, datos.color ?? null, datos.nota ?? null);
+    .prepare(`INSERT INTO micho_producto_insumos (slug, insumo_id, cantidad, color, nota, variante) VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(slug, datos.insumoId, datos.cantidad, datos.color ?? null, datos.nota ?? null, datos.variante?.trim() || null);
+}
+
+/** "Mosquetón doble" and "mosquetón doble " are the same variant. */
+export function mismaVariante(a: string | null | undefined, b: string | null | undefined): boolean {
+  return (a?.trim().toLowerCase() || null) === (b?.trim().toLowerCase() || null);
+}
+
+/**
+ * What one unit takes and costs: the chosen variant, or every line when the
+ * product has no variants. Null when it has variants and none of them is
+ * `variante`, so nobody costs or takes stock for a version that does not exist.
+ */
+export function costoDeVariante(costeo: Costeo, variante: string | null | undefined): CostoVariante | null {
+  if (!costeo.variantes.length) {
+    return { nombre: '', lineas: costeo.lineas, total: costeo.total, completo: costeo.completo };
+  }
+  return costeo.variantes.find((v) => mismaVariante(v.nombre, variante)) ?? null;
+}
+
+/** The cheapest variant, or the whole product: what "from $X" means. */
+function masBarata(costeo: Costeo): CostoVariante {
+  return (
+    [...costeo.variantes].sort((a, b) => a.total - b.total)[0] ??
+    { nombre: '', lineas: costeo.lineas, total: costeo.total, completo: costeo.completo }
+  );
 }
 
 export function borrarLinea(id: number): void {
@@ -235,27 +280,49 @@ export function nombreInsumo(i: Pick<Insumo, 'nombre' | 'marca'>): string {
 }
 
 const SELECT_LINEAS = `
-  SELECT l.id, l.slug, l.insumo_id, l.cantidad, l.color, l.nota,
+  SELECT l.id, l.slug, l.insumo_id, l.cantidad, l.color, l.nota, l.variante,
          ${NOMBRE_INSUMO_SQL} AS insumo, i.tipo, i.unidad, i.precio
     FROM micho_producto_insumos l JOIN micho_insumos i ON i.id = l.insumo_id`;
 
 function armar(filas: Omit<Linea, 'subtotal'>[], piezas: CostoPieza[]): Costeo {
   const lineas = filas.map((f) => ({ ...f, subtotal: f.precio === null ? null : f.cantidad * f.precio }));
+  const sumar = (ls: Linea[]) => ({
+    total: ls.reduce((s, l) => s + (l.subtotal ?? 0), 0) + piezas.reduce((s, p) => s + (p.subtotal ?? 0), 0),
+    completo: ls.every((l) => l.subtotal !== null) && piezas.every((p) => p.completo)
+  });
+  const nombres: string[] = [];
+  for (const l of lineas) if (l.variante && !nombres.some((n) => mismaVariante(n, l.variante))) nombres.push(l.variante);
+  const variantes = nombres.map((nombre): CostoVariante => {
+    const suyas = lineas.filter((l) => !l.variante || mismaVariante(l.variante, nombre));
+    return { nombre, lineas: suyas, ...sumar(suyas) };
+  });
+  if (!variantes.length) {
+    const todo = sumar(lineas);
+    return { lineas, piezas, total: todo.total, hasta: todo.total, completo: todo.completo, variantes };
+  }
+  const totales = variantes.map((v) => v.total);
   return {
     lineas,
     piezas,
-    total: lineas.reduce((s, l) => s + (l.subtotal ?? 0), 0) + piezas.reduce((s, p) => s + (p.subtotal ?? 0), 0),
-    completo: lineas.every((l) => l.subtotal !== null) && piezas.every((p) => p.completo)
+    total: Math.min(...totales),
+    hasta: Math.max(...totales),
+    completo: variantes.every((v) => v.completo),
+    variantes
   };
 }
 
-/** A piece's costing as part of a set: whole, or without its own packaging when the set has its own. */
-function comoPieza(c: Costeo, sinEmpaque: boolean): { unitario: number; completo: boolean } {
-  if (!sinEmpaque) return { unitario: c.total, completo: c.completo };
-  const fuera = c.lineas.filter((l) => l.tipo === 'Empaque');
+/**
+ * A piece's costing as part of a set: whole, or without its own packaging when
+ * the set has its own. A piece with a fixed variant costs that variant; one
+ * picked at sale costs its cheapest.
+ */
+function comoPieza(c: Costeo, sinEmpaque: boolean, variante: string | null): { unitario: number; completo: boolean } {
+  const v = costoDeVariante(c, variante) ?? masBarata(c);
+  if (!sinEmpaque) return { unitario: v.total, completo: v.completo };
+  const fuera = v.lineas.filter((l) => l.tipo === 'Empaque');
   return {
-    unitario: c.total - fuera.reduce((s, l) => s + (l.subtotal ?? 0), 0),
-    completo: c.lineas.every((l) => l.tipo === 'Empaque' || l.subtotal !== null) && c.piezas.every((p) => p.completo)
+    unitario: v.total - fuera.reduce((s, l) => s + (l.subtotal ?? 0), 0),
+    completo: v.lineas.every((l) => l.tipo === 'Empaque' || l.subtotal !== null) && c.piezas.every((p) => p.completo)
   };
 }
 
@@ -287,7 +354,7 @@ export function todosLosCosteos(): Map<string, Costeo> {
       const conCosto = suyas.map((p): CostoPieza => {
         // sets.ts refuses a cycle; this only keeps a row written by hand from looping.
         const c = camino.has(p.slug) ? null : costear(p.slug, new Set([...camino, p.slug]));
-        const parte = c ? comoPieza(c, sinEmpaque) : null;
+        const parte = c ? comoPieza(c, sinEmpaque, p.variante) : null;
         return {
           ...p,
           costeo: c,

@@ -5,7 +5,7 @@ import { Markdown } from '@/components/markdown';
 import { CLOSED_STATUSES, type TaskStatus } from '@/lib/hartask/types';
 import { listarProductos } from '@/lib/micho/catalogo';
 import { ajustes, costoHora } from '@/lib/micho/calculadora';
-import { listarInsumos, nombreInsumo, pesos, resumenUso, tieneStock, todosLosPuntosTemp } from '@/lib/micho/costos';
+import { listarInsumos, nombreInsumo, pesos, resumenUso, tieneStock, todosLosCosteos, todosLosPuntosTemp } from '@/lib/micho/costos';
 import { obtenerFicha } from '@/lib/micho/fichas';
 import {
   claveFicha,
@@ -85,6 +85,9 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
   const costo = costoHora(m, ajustes().precioKwh);
   const ultimoEnCola = abiertos.filter((t) => t.estado === 'En cola').at(-1)?.id;
   const primeroEnCola = abiertos.find((t) => t.estado === 'En cola')?.id;
+  // A product whose variants take different things is put in stock as one of them.
+  const costeos = todosLosCosteos();
+  const variantesDe = (slug: string) => costeos.get(slug)?.variantes.map((v) => v.nombre) ?? [];
 
   return (
     <div className="stack sections">
@@ -217,7 +220,23 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
                       Empezar
                     </Boton>
                   ) : null}
-                  {t.producto_slug ? (
+                  {t.producto_slug && variantesDe(t.producto_slug).length ? (
+                    <form action={trabajoAction} className="row mini-form">
+                      <input type="hidden" name="id" value={t.id} />
+                      <input type="hidden" name="estado" value="Hecho" />
+                      <input type="hidden" name="a_stock" value="1" />
+                      <select name="variante" aria-label="Variante que se fabricó">
+                        {variantesDe(t.producto_slug).map((v) => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="submit" className="mini">
+                        Hecho + stock
+                      </button>
+                    </form>
+                  ) : t.producto_slug ? (
                     <Boton accion={trabajoAction} campos={{ id: t.id, estado: 'Hecho', a_stock: '1' }}>
                       Hecho + stock
                     </Boton>

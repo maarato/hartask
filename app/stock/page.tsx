@@ -24,8 +24,12 @@ function signo(n: number): string {
   return `${n > 0 ? '+' : ''}${cantidad(n)}`;
 }
 
-export default async function StockPage({ searchParams }: { searchParams: Promise<{ faltan?: string }> }) {
-  const { faltan } = await searchParams;
+export default async function StockPage({
+  searchParams
+}: {
+  searchParams: Promise<{ faltan?: string; aviso_stock?: string }>;
+}) {
+  const { faltan, aviso_stock } = await searchParams;
   const productos = listarProductos();
   const nombre = new Map(productos.map((p) => [p.slug, p.nombre]));
   const stockProductos = listarStockProductos().filter((s) => s.cantidad !== 0);
@@ -54,6 +58,13 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
           <span>
             Se fabricó, pero no alcanzaba el material registrado: <strong>{faltan}</strong> quedó en negativo. Ajusta
             el conteo abajo.
+          </span>
+        </article>
+      ) : null}
+      {aviso_stock ? (
+        <article className="card notice">
+          <span>
+            No se registró: <strong>{aviso_stock}</strong>.
           </span>
         </article>
       ) : null}

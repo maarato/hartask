@@ -103,7 +103,8 @@ export async function agregarInsumoProductoAction(formData: FormData): Promise<v
     insumoId,
     cantidad: cant,
     color: text(formData, 'color'),
-    nota: text(formData, 'nota')
+    nota: text(formData, 'nota'),
+    variante: text(formData, 'variante')
   });
   refrescar();
 }
@@ -115,13 +116,13 @@ export async function quitarInsumoProductoAction(formData: FormData): Promise<vo
   refrescar();
 }
 
-/** The price a product sells for on a channel; a blank field removes it. */
+/** The price a product, or one of its variants, sells for on a channel; a blank field removes it. */
 export async function fijarPrecioAction(formData: FormData): Promise<void> {
   const slug = text(formData, 'slug');
   const canalId = numero(formData, 'canal_id');
   if (!slug || !canalId || !listarProductos().some((p) => p.slug === slug)) return;
   const precio = numero(formData, 'precio');
-  fijarPrecio(slug, canalId, precio !== null && precio > 0 ? precio : null);
+  fijarPrecio(slug, canalId, precio !== null && precio > 0 ? precio : null, text(formData, 'variante'));
   // Blank: the channel's usual shipping applies. 0 is a real answer (the buyer pays).
   const envio = numero(formData, 'envio');
   fijarEnvio(slug, canalId, envio !== null && envio >= 0 ? envio : null);

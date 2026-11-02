@@ -223,6 +223,9 @@ CREATE TABLE IF NOT EXISTS micho_producto_insumos (
   cantidad REAL NOT NULL,
   color TEXT,
   nota TEXT,
+  -- Solo para esa variante del producto (3 mosquetones en vez de 10 velcros);
+  -- NULL = lo llevan todas.
+  variante TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_micho_producto_insumos_slug ON micho_producto_insumos(slug);
@@ -344,6 +347,17 @@ CREATE TABLE IF NOT EXISTS micho_precios (
   precio REAL NOT NULL,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (slug, canal_id)
+);
+
+-- Precio de una variante del producto en un canal, cuando sus variantes llevan
+-- cosas distintas y se venden a distinto precio.
+CREATE TABLE IF NOT EXISTS micho_precios_variantes (
+  slug TEXT NOT NULL,
+  variante TEXT NOT NULL COLLATE NOCASE,
+  canal_id INTEGER NOT NULL REFERENCES micho_canales(id),
+  precio REAL NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (slug, variante, canal_id)
 );
 
 -- Ajustes sueltos de Micho Store (margen objetivo, ...).

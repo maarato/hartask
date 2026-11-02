@@ -50,14 +50,14 @@ export async function guardarEnProductoAction(formData: FormData): Promise<void>
   redirect(`/productos/${slug}`);
 }
 
-/** From the utility tab: the price tried there becomes the product's price on that channel. */
+/** From the utility tab: the price tried there becomes the product's (or its variant's) price on that channel. */
 export async function guardarPrecioAction(formData: FormData): Promise<void> {
   const slug = text(formData, 'slug');
   const canalId = Number(text(formData, 'canal_id'));
   const precio = aNumero(text(formData, 'precio'));
   if (!slug || !listarProductos().some((p) => p.slug === slug)) return;
   if (!listarCanales().some((c) => c.id === canalId) || precio === null || precio <= 0) return;
-  fijarPrecio(slug, canalId, precio);
+  fijarPrecio(slug, canalId, precio, text(formData, 'variante'));
   revalidatePath('/calculadora');
   revalidatePath('/productos', 'layout');
   revalidatePath('/micho');

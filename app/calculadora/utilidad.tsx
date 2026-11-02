@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ESTADOS, listarProductos } from '@/lib/micho/catalogo';
 import { aNumero } from '@/lib/micho/calculadora';
-import { cantidad, costeoDe, pesos, todosLosCosteos } from '@/lib/micho/costos';
+import { cantidad, costoDeVariante, costeoDe, pesos, todosLosCosteos } from '@/lib/micho/costos';
 import {
   type Canal,
   canalCompleto,
@@ -45,7 +45,8 @@ function Tarjeta({
   envio,
   envioTexto,
   margen,
-  slug
+  slug,
+  variante
 }: {
   c: Canal;
   precio: number | null;
@@ -55,6 +56,8 @@ function Tarjeta({
   envioTexto: string;
   margen: number;
   slug: string | null;
+  /** The product's variant being priced, when its variants take different things. */
+  variante: string | null;
 }) {
   const r = precio !== null ? cuenta(precio, costo ?? 0, c, envio) : null;
   const sugerido = costo !== null ? precioSugerido(costo, c, margen, envio) : null;
@@ -145,9 +148,10 @@ function Tarjeta({
         <form action={guardarPrecioAction} className="row" style={{ margin: 0 }}>
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="canal_id" value={c.id} />
+          {variante ? <input type="hidden" name="variante" value={variante} /> : null}
           <input type="hidden" name="precio" value={precio} />
           <button type="submit" className="mini">
-            Guardar {pesos(precio)} como su precio aquí
+            Guardar {pesos(precio)} como su precio aquí{variante ? ` (${variante})` : ''}
           </button>
         </form>
       ) : null}
@@ -168,10 +172,14 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
   const costeos = todosLosCosteos();
   const slug = productos.some((p) => p.slug === v('prod')) ? v('prod') : null;
   const costeo = slug ? costeoDe(slug) : null;
+  // Variants that take different things: one at a time, its cost and its prices.
+  const variantes = costeo?.variantes ?? [];
+  const elegida = costeo ? (costoDeVariante(costeo, v('var')) ?? variantes[0]) : null;
+  const variante = elegida?.nombre || null;
   const costoEscrito = aNumero(v('costo'));
-  const costo = costoEscrito ?? costeo?.total ?? null;
+  const costo = costoEscrito ?? elegida?.total ?? null;
   const pv = aNumero(v('pv'));
-  const precios = slug ? preciosDe(slug) : new Map<number, number>();
+  const precios = slug ? preciosDe(slug, variante) : new Map<number, number>();
   const envios = slug ? enviosDe(slug) : new Map<number, number>();
 
   return (
@@ -191,7 +199,10 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
                       const c = costeos.get(p.slug!);
                       return (
                         <option key={p.slug} value={p.slug!}>
-                          {p.nombre} — {c ? `${pesos(c.total)}${c.completo ? '' : ' (incompleto)'}` : 'sin costeo'}
+                          {p.nombre} —{' '}
+                          {c
+                            ? `${pesos(c.total)}${c.hasta !== c.total ? `–${pesos(c.hasta)}` : ''}${c.completo ? '' : ' (incompleto)'}`
+                            : 'sin costeo'}
                         </option>
                       );
                     })}
@@ -199,6 +210,19 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
               ))}
             </select>
           </label>
+          {variantes.length ? (
+            <label className="stack field">
+              <span>Variante</span>
+              <select name="var" defaultValue={variante ?? ''}>
+                {variantes.map((x) => (
+                  <option key={x.nombre} value={x.nombre}>
+                    {x.nombre} — {pesos(x.total)}
+                    {x.completo ? '' : ' (incompleto)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <div className="stack field">
             <span>Costo por pieza</span>
             <label className="row campo-num">
@@ -207,7 +231,7 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
                 name="costo"
                 inputMode="decimal"
                 defaultValue={v('costo')}
-                placeholder={costeo ? cantidad(costeo.total) : '0'}
+                placeholder={elegida ? cantidad(elegida.total) : '0'}
                 aria-label="Costo por pieza"
               />
             </label>
@@ -227,7 +251,7 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
           </span>
           <button type="submit">Calcular</button>
         </div>
-        {slug && costeo && !costeo.completo && costoEscrito === null ? (
+        {slug && elegida && !elegida.completo && costoEscrito === null ? (
           <span className="small margen-bajo">El costeo de este producto está incompleto: la utilidad real es menor.</span>
         ) : null}
         {slug && !costeo && costoEscrito === null ? (
@@ -260,6 +284,7 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
                 }
                 margen={margen}
                 slug={slug}
+                variante={variante}
               />
             );
           })}

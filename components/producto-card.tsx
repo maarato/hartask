@@ -27,6 +27,7 @@ export function CostoBadge({ costeo }: { costeo?: Costeo | null }) {
     <span className={`badge costo${costeo.completo ? '' : ' costo-incompleto'}`} title={costeo.completo ? undefined : 'Algún insumo no tiene precio'}>
       {costeo.completo ? '' : '≥ '}
       {pesos(costeo.total)}
+      {costeo.hasta !== costeo.total ? `–${pesos(costeo.hasta)}` : ''}
     </span>
   );
 }

@@ -6,7 +6,7 @@ import {
   cuenta,
   listarCanales,
   margenObjetivo,
-  todosLosPrecios
+  preciosPorCanal
 } from '@/lib/micho/precios';
 import {
   actualizarCanalAction,
@@ -53,9 +53,7 @@ function Campos({ c }: { c?: Canal }) {
 export default function CanalesPage() {
   const canales = listarCanales();
   const margen = margenObjetivo();
-  const precios = todosLosPrecios();
-  const usos = new Map<number, number>();
-  for (const porCanal of precios.values()) for (const id of porCanal.keys()) usos.set(id, (usos.get(id) ?? 0) + 1);
+  const usos = preciosPorCanal();
 
   return (
     <div className="stack sections">

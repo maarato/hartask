@@ -7,7 +7,18 @@ import { Markdown } from '@/components/markdown';
 import { listTasks } from '@/lib/hartask/repositories/tasks';
 import { CLOSED_STATUSES, TASK_STATUSES, type TaskStatus } from '@/lib/hartask/types';
 import { Visor3D } from '@/components/visor-3d';
-import { cantidad, costeoDe, listarInsumos, nombreInsumo, pesos, type TipoInsumo, TIPOS_INSUMO } from '@/lib/micho/costos';
+import {
+  cantidad,
+  type CostoVariante,
+  costoDeVariante,
+  costeoDe,
+  listarInsumos,
+  mismaVariante,
+  nombreInsumo,
+  pesos,
+  type TipoInsumo,
+  TIPOS_INSUMO
+} from '@/lib/micho/costos';
 import { obtenerFicha } from '@/lib/micho/fichas';
 import {
   cajaSugerida,
@@ -122,6 +133,36 @@ function claseMargen(margen: number, objetivo: number): string {
   return margen < 0 ? 'blocked' : margen < objetivo ? 'margen-bajo' : 'margen-ok';
 }
 
+/** Picks the variant the page shows; `ancla` is the section to land on. */
+function VarianteChips({
+  slug,
+  variantes,
+  elegida,
+  ancla
+}: {
+  slug: string;
+  variantes: CostoVariante[];
+  elegida: CostoVariante | null;
+  ancla?: string;
+}) {
+  if (!variantes.length) return null;
+  return (
+    <nav className="chips" aria-label="Variantes">
+      {variantes.map((x) => (
+        <Link
+          key={x.nombre}
+          href={`/productos/${slug}?v=${encodeURIComponent(x.nombre)}${ancla ? `#${ancla}` : ''}`}
+          scroll={!!ancla}
+          className={`chip${x.nombre === elegida?.nombre ? ' chip-on' : ''}`}
+        >
+          {x.nombre} · {pesos(x.total)}
+          {x.completo ? '' : ' (incompleto)'}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 function EstadoBoton({ publicId, status, label }: { publicId: string; status: TaskStatus; label: string }) {
   return (
     <form action={cambiarEstadoTareaAction}>
@@ -139,15 +180,19 @@ export default async function ProductoPage({
   searchParams
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ faltan?: string; aviso?: string; vendido?: string }>;
+  searchParams: Promise<{ faltan?: string; aviso?: string; vendido?: string; v?: string; aviso_stock?: string }>;
 }) {
   const { slug } = await params;
-  const { faltan, aviso, vendido } = await searchParams;
+  const { faltan, aviso, vendido, v, aviso_stock } = await searchParams;
   const p = detalleProducto(slug);
   if (!p) notFound();
 
   const ficha = obtenerFicha(slug);
   const costeo = costeoDe(slug);
+  // Variants that take different things are costed and priced one at a time (?v=).
+  const variantes = costeo?.variantes ?? [];
+  const elegida = costeo ? (costoDeVariante(costeo, v) ?? variantes[0]) : null;
+  const varianteElegida = elegida?.nombre || null;
   const insumos = listarInsumos();
   const todoElStock = stockPorProducto();
   const stock = todoElStock.get(slug);
@@ -157,7 +202,7 @@ export default async function ProductoPage({
   const otros = listarProductos().filter((x) => x.slug && x.slug !== slug);
   const nombres = new Map(otros.map((x) => [x.slug!, x.nombre]));
   const canales = listarCanales();
-  const precios = preciosDe(slug);
+  const precios = preciosDe(slug, varianteElegida);
   const envios = enviosDe(slug);
   const paquete = paqueteDe(slug);
   const margen = margenObjetivo();
@@ -232,11 +277,13 @@ export default async function ProductoPage({
             <div className="resumen-cifras">
               <a href="#costo" className="cifra">
                 <span className="muted small">Costo por pieza</span>
-                <strong>{costeo ? pesos(costeo.total) : '—'}</strong>
-                <span className={`small ${!costeo || !costeo.completo ? 'margen-bajo' : 'muted'}`}>
-                  {!costeo
+                <strong>{elegida ? pesos(elegida.total) : '—'}</strong>
+                <span className={`small ${!elegida || !elegida.completo ? 'margen-bajo' : 'muted'}`}>
+                  {!costeo || !elegida
                     ? 'sin costeo'
-                    : !costeo.completo
+                    : variantes.length
+                      ? `${elegida.nombre}${elegida.completo ? '' : ', incompleto'} · ${variantes.length} variantes`
+                      : !costeo.completo
                       ? 'incompleto'
                       : [
                           costeo.piezas.length ? `${costeo.piezas.length} ${costeo.piezas.length === 1 ? 'producto' : 'productos'}` : '',
@@ -257,13 +304,14 @@ export default async function ProductoPage({
                 <span className="muted small">{seFabrican ? `${seFabrican} se fabrican` : 'sin marcar'}</span>
               </a>
             </div>
+            <VarianteChips slug={slug} variantes={variantes} elegida={elegida} />
             {canales.length ? (
               <ul className="sin-vinetas stack" style={{ gap: 4 }}>
                 {canales.map((c) => {
                   const precio = precios.get(c.id);
                   const envio = envioDe(c, envios);
-                  const r = precio !== undefined && costeo ? cuenta(precio, costeo.total, c, envio) : null;
-                  const sugerido = costeo ? precioSugerido(costeo.total, c, margen, envio) : null;
+                  const r = precio !== undefined && elegida ? cuenta(precio, elegida.total, c, envio) : null;
+                  const sugerido = elegida ? precioSugerido(elegida.total, c, margen, envio) : null;
                   return (
                     <li key={c.id} className="row small" style={{ margin: 0, gap: 6 }}>
                       <a href="#precio" className="task-link">
@@ -550,7 +598,9 @@ export default async function ProductoPage({
                 {BLOQUES.map(({ titulo, tipos }) => {
                   const lineas = costeo.lineas.filter((l) => tipos.includes(l.tipo));
                   if (!lineas.length) return null;
-                  const subtotal = lineas.reduce((s, l) => s + (l.subtotal ?? 0), 0);
+                  // With variants, what the variant on show takes; the other variants' lines are greyed out.
+                  const deOtra = (l: (typeof lineas)[number]) => !!l.variante && !mismaVariante(l.variante, varianteElegida);
+                  const subtotal = lineas.filter((l) => !deOtra(l)).reduce((s, l) => s + (l.subtotal ?? 0), 0);
                   return [
                     <tr key={`g-${titulo}`} className="grupo-insumos">
                       <td colSpan={4}>{titulo}</td>
@@ -558,9 +608,10 @@ export default async function ProductoPage({
                       <td />
                     </tr>,
                     ...lineas.map((l) => (
-                      <tr key={l.id}>
+                      <tr key={l.id} className={deOtra(l) ? 'muted' : undefined}>
                         <td>
                           {l.insumo}
+                          {l.variante ? <div className="small">solo en: {l.variante}</div> : null}
                           {l.nota ? <div className="muted small">{l.nota}</div> : null}
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>
@@ -593,15 +644,20 @@ export default async function ProductoPage({
                     ))
                   ];
                 })}
-                <tr>
-                  <td colSpan={4} style={{ textAlign: 'right' }}>
-                    <strong>Costo de producción{costeo.completo ? '' : ' (incompleto)'}</strong>
-                  </td>
-                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <strong>{pesos(costeo.total)}</strong>
-                  </td>
-                  <td />
-                </tr>
+                {(variantes.length ? variantes : [elegida!]).map((x) => (
+                  <tr key={`total-${x.nombre}`}>
+                    <td colSpan={4} style={{ textAlign: 'right' }}>
+                      <strong>
+                        Costo de producción{x.nombre ? ` · ${x.nombre}` : ''}
+                        {x.completo ? '' : ' (incompleto)'}
+                      </strong>
+                    </td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <strong>{pesos(x.total)}</strong>
+                    </td>
+                    <td />
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -638,6 +694,18 @@ export default async function ProductoPage({
             <input name="cantidad" inputMode="decimal" placeholder="Cantidad" required style={{ flex: '0 1 110px' }} />
             <input name="color" list="colores" placeholder="Color (opcional)" style={{ flex: '0 1 150px' }} />
             <input name="nota" placeholder="Nota (opcional)" />
+            <input
+              name="variante"
+              list="variantes-producto"
+              placeholder="Solo en la variante… (opcional)"
+              aria-label="Solo para esta variante"
+              style={{ flex: '0 1 200px' }}
+            />
+            <datalist id="variantes-producto">
+              {variantes.map((x) => (
+                <option key={x.nombre} value={x.nombre} />
+              ))}
+            </datalist>
             <button type="submit">Agregar</button>
           </form>
         ) : (
@@ -680,7 +748,9 @@ export default async function ProductoPage({
         <span className="muted small">
           Por pieza: si una hoja de MDF rinde 2 piezas, pon 0.5 hojas; las horas de máquina en horas (30 min = 0.5). ¿Falta
           la caja o la electrónica? Dalas de alta en <Link href="/insumos" className="task-link">Insumos</Link> como
-          Empaque o Componente.
+          Empaque o Componente. Si una variante lleva algo distinto (3 mosquetones en vez de 10 velcros), escribe su
+          nombre en “Solo en la variante”: lo que no tiene variante lo llevan todas, y cada variante tiene su costo, su
+          precio y su stock.
         </span>
       </section>
 
@@ -824,6 +894,15 @@ export default async function ProductoPage({
             cobras.
           </p>
         ) : null}
+        {variantes.length && canales.length ? (
+          <div className="stack" style={{ gap: 6 }}>
+            <span className="small">
+              Precio de la variante <strong>{elegida?.nombre}</strong>; cada variante tiene el suyo. El envío es el
+              mismo para todas.
+            </span>
+            <VarianteChips slug={slug} variantes={variantes} elegida={elegida} ancla="precio" />
+          </div>
+        ) : null}
         {canales.length ? (
           <div className="tabla-wrap">
             <table className="tabla">
@@ -841,8 +920,8 @@ export default async function ProductoPage({
                 {canales.map((c) => {
                   const precio = precios.get(c.id);
                   const envio = envioDe(c, envios);
-                  const sugerido = costeo ? precioSugerido(costeo.total, c, margen, envio) : null;
-                  const r = precio !== undefined && costeo ? cuenta(precio, costeo.total, c, envio) : null;
+                  const sugerido = elegida ? precioSugerido(elegida.total, c, margen, envio) : null;
+                  const r = precio !== undefined && elegida ? cuenta(precio, elegida.total, c, envio) : null;
                   return (
                     <tr key={c.id}>
                       <td>
@@ -865,7 +944,15 @@ export default async function ProductoPage({
                         <form action={fijarPrecioAction} className="row mini-form">
                           <input type="hidden" name="slug" value={slug} />
                           <input type="hidden" name="canal_id" value={c.id} />
-                          <input name="precio" inputMode="decimal" defaultValue={precio ?? ''} placeholder="$" aria-label={`Precio en ${c.nombre}`} />
+                          {varianteElegida ? <input type="hidden" name="variante" value={varianteElegida} /> : null}
+                          <input
+                            key={`${varianteElegida ?? ''}-${c.id}`}
+                            name="precio"
+                            inputMode="decimal"
+                            defaultValue={precio ?? ''}
+                            placeholder="$"
+                            aria-label={`Precio en ${c.nombre}${varianteElegida ? `, ${varianteElegida}` : ''}`}
+                          />
                           <input
                             name="envio"
                             inputMode="decimal"
@@ -895,13 +982,16 @@ export default async function ProductoPage({
             </table>
           </div>
         ) : null}
-        {costeo && !costeo.completo ? (
+        {elegida && !elegida.completo ? (
           <span className="small margen-bajo">El costeo está incompleto (algún insumo sin precio): lo que te queda es menos.</span>
         ) : null}
         <span className="muted small">
           Sugerido = (costo + cargo fijo + envío) ÷ (1 − comisión − retenciones ÷ 1.16 − margen), redondeado hacia
           arriba. Deja vacío “Cobras” si no lo vendes en ese canal. El desglose por canal está en la{' '}
-          <Link href={`/calculadora?t=utilidad&prod=${slug}`} className="task-link">
+          <Link
+            href={`/calculadora?t=utilidad&prod=${slug}${varianteElegida ? `&var=${encodeURIComponent(varianteElegida)}` : ''}`}
+            className="task-link"
+          >
             Calculadora → Utilidad
           </Link>
           .
@@ -925,6 +1015,11 @@ export default async function ProductoPage({
               Stock
             </Link>
             .
+          </p>
+        ) : null}
+        {aviso_stock ? (
+          <p className="blocked small" style={{ margin: 0 }}>
+            No se registró: {aviso_stock}.
           </p>
         ) : null}
         {vendido ? (
@@ -1008,7 +1103,17 @@ export default async function ProductoPage({
           <input type="hidden" name="slug" value={slug} />
           <input type="hidden" name="volver" value={`/productos/${slug}`} />
           <input name="piezas" inputMode="numeric" placeholder="Piezas" required style={{ flex: '0 1 90px' }} />
-          <input name="variante" list="colores" placeholder="Variante / color (opcional)" style={{ flex: '0 1 200px' }} />
+          {variantes.length ? (
+            <select name="variante" required defaultValue={varianteElegida ?? ''} aria-label="Variante" style={{ flex: '0 1 200px' }}>
+              {variantes.map((x) => (
+                <option key={x.nombre} value={x.nombre}>
+                  {x.nombre}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input name="variante" list="colores" placeholder="Variante / color (opcional)" style={{ flex: '0 1 200px' }} />
+          )}
           <label className="row checkbox small" style={{ margin: 0, flex: '0 0 auto', alignItems: 'center' }}>
             <input type="checkbox" name="descontar" defaultChecked={!!costeo} disabled={!costeo} /> Descontar materiales
           </label>

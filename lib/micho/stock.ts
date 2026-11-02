@@ -1,6 +1,13 @@
 import { getDb } from '@/lib/db/client';
-import { costeoDe, NOMBRE_INSUMO_SQL, tieneStock } from '@/lib/micho/costos';
+import { costeoDe, costoDeVariante, NOMBRE_INSUMO_SQL, tieneStock } from '@/lib/micho/costos';
 import { type Pieza, piezasDe } from '@/lib/micho/sets';
+
+/** Made without saying which of its variants, when they take different things. */
+export class VarianteFaltante extends Error {
+  constructor(readonly variantes: string[]) {
+    super(`Elige la variante: ${variantes.join(', ')}`);
+  }
+}
 
 /**
  * What is on the shelf: materials by supply and colour, finished products by
@@ -166,8 +173,10 @@ export function fijarProducto(slug: string, variante: string | null, cantidad: n
  * packaging in its cost sheet are taken from stock: quantity per piece × pieces,
  * matching the line's colour (a line without colour takes the colourless row).
  * Machine time and labour have no stock and are skipped; everything else (material,
- * packaging, consumables, parts) comes off. Returns the rows left negative, so
- * the page can say what you did not actually have.
+ * packaging, consumables, parts) comes off. A product whose variants take
+ * different things must be made as one of them, which also gives the stock row
+ * the variant's own spelling. Returns the rows left negative, so the page can
+ * say what you did not actually have.
  */
 export function fabricar(
   slug: string,
@@ -177,11 +186,14 @@ export function fabricar(
   nota?: string | null
 ): StockMaterial[] {
   const db = getDb();
+  const costeo = costeoDe(slug);
+  const hecha = costeo ? costoDeVariante(costeo, variante) : null;
+  if (costeo && !hecha) throw new VarianteFaltante(costeo.variantes.map((v) => v.nombre));
   let tocados: { insumo_id: number; color: string }[] = [];
   db.transaction(() => {
-    moverProducto(slug, variante, piezas, 'fabricación', nota);
+    moverProducto(slug, hecha?.nombre || variante, piezas, 'fabricación', nota);
     if (!descontar) return;
-    const lineas = costeoDe(slug)?.lineas.filter((l) => tieneStock(l.tipo)) ?? [];
+    const lineas = hecha?.lineas.filter((l) => tieneStock(l.tipo)) ?? [];
     for (const l of lineas) {
       moverMaterial(l.insumo_id, l.color, -l.cantidad * piezas, 'fabricación', `${piezas} pz`, slug);
     }
@@ -246,7 +258,7 @@ export function venderSet(
     }
     // A set is never made, so what it takes of its own (the box the pieces
     // ship in) comes off the shelf when it is sold.
-    for (const l of costeoDe(slug)?.lineas.filter((l) => tieneStock(l.tipo)) ?? []) {
+    for (const l of costeoDe(slug)?.lineas.filter((l) => !l.variante && tieneStock(l.tipo)) ?? []) {
       moverMaterial(l.insumo_id, l.color, -l.cantidad * n, 'venta', `${n} pz`, slug);
     }
   })();

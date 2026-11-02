@@ -4,7 +4,7 @@ import { listTasks } from '@/lib/hartask/repositories/tasks';
 import type { Task } from '@/lib/hartask/types';
 import { ProductoCard } from '@/components/producto-card';
 import { todosLosCosteos } from '@/lib/micho/costos';
-import { todosLosPrecios } from '@/lib/micho/precios';
+import { listasDePrecios } from '@/lib/micho/precios';
 import { stockPorProducto } from '@/lib/micho/stock';
 import { resumenFichas } from '@/lib/micho/fichas';
 import { ESTADOS, listarParametros, listarProductos } from '@/lib/micho/catalogo';
@@ -51,8 +51,8 @@ export default function MichoPage() {
   const fichas = resumenFichas();
   const costeos = todosLosCosteos();
   const stock = stockPorProducto();
-  const precios = todosLosPrecios();
-  const preciosDe = (slug: string | null) => (slug ? [...(precios.get(slug)?.values() ?? [])] : undefined);
+  const precios = listasDePrecios((slug) => costeos.get(slug)?.variantes.map((v) => v.nombre) ?? []);
+  const preciosDe = (slug: string | null) => (slug ? precios.get(slug) : undefined);
   const listos = productos.filter((p) => p.estado === 'Listo');
 
   // Root tasks with children are only area headers on this board, not work.

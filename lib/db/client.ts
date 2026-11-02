@@ -64,7 +64,9 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   // Micho Store: what a channel withholds in taxes, and its own fee simulator.
   { table: 'micho_canales', column: 'retencion_isr_pct', definition: 'REAL' },
   { table: 'micho_canales', column: 'retencion_iva_pct', definition: 'REAL' },
-  { table: 'micho_canales', column: 'simulador_url', definition: 'TEXT' }
+  { table: 'micho_canales', column: 'simulador_url', definition: 'TEXT' },
+  // Micho Store: a supply line only one variant of the product takes.
+  { table: 'micho_producto_insumos', column: 'variante', definition: 'TEXT' }
 ];
 
 /** Tables whose rows are identified across origins by a uuid. */
