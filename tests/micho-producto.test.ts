@@ -116,6 +116,7 @@ describe('producto nuevo', () => {
     expect(carpetaSugerida('Fibra')).toBe('Laser Fibra');
     expect(carpetaSugerida('Figuras decorativas, Rellenables')).toBe('Decoracion');
     expect(carpetaSugerida('3D multicolor')).toBe('3D');
+    expect(carpetaSugerida('Electrónica, 3D')).toBe('Electronica');
     expect(carpetaSugerida('Rellenables, Láser')).toBe('3D');
     expect(nombreCarpeta('Diseños: **sol/luna**?')).toBe('Disenos sol luna');
   });

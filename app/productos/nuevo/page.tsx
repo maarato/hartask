@@ -16,7 +16,8 @@ const CATEGORIAS = [
   'Decoración',
   'Figuras decorativas',
   'Rellenables',
-  'Disfraces'
+  'Disfraces',
+  'Electrónica'
 ];
 
 type Previo = { error?: string; nombre?: string; estado?: string; tecnica?: string; categoria?: string; notas?: string };

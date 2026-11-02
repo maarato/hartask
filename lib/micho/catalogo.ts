@@ -331,6 +331,7 @@ const CARPETA_POR_TECNICA: [RegExp, string][] = [
   [/oficina/i, 'Oficina'],
   [/l[áa]mpara/i, 'Lamparas'],
   [/disfra/i, 'Disfraces'],
+  [/electr[óo]nica/i, 'Electronica'],
   [/decoraci|figura/i, 'Decoracion']
 ];
 
