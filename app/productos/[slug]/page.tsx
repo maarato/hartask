@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { Color, ListaColores } from '@/components/color';
 import { notFound } from 'next/navigation';
 import { CostoBadge, urlArchivo } from '@/components/producto-card';
+import { AbrirGaleria, GaleriaFotos } from '@/components/galeria-fotos';
 import { Markdown } from '@/components/markdown';
 import { listTasks } from '@/lib/hartask/repositories/tasks';
 import { CLOSED_STATUSES, TASK_STATUSES, type TaskStatus } from '@/lib/hartask/types';
@@ -222,10 +223,10 @@ export default async function ProductoPage({
       <article className="card stack" id="resumen">
         <div className="resumen-cuerpo">
           {p.fotos[0] ? (
-            <a href="#fotos" className="resumen-foto">
+            <AbrirGaleria className="resumen-foto">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={urlArchivo(p.fotos[0].ruta)} alt={p.nombre} />
-            </a>
+            </AbrirGaleria>
           ) : null}
           <div className="stack resumen-datos" style={{ gap: 10 }}>
             <div className="resumen-cifras">
@@ -1096,14 +1097,7 @@ export default async function ProductoPage({
       <section className="stack" id="fotos">
         <h2>Fotos {p.fotos.length ? <span className="muted small">{p.fotos.length}</span> : null}</h2>
         {p.fotos.length ? (
-          <div className="galeria">
-            {p.fotos.map((f) => (
-              <a key={f.ruta} href={urlArchivo(f.ruta)} target="_blank" rel="noreferrer" title={f.ruta}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={urlArchivo(f.ruta)} alt={f.nombre} loading="lazy" />
-              </a>
-            ))}
-          </div>
+          <GaleriaFotos fotos={p.fotos.map((f) => ({ src: urlArchivo(f.ruta), nombre: f.nombre, ruta: f.ruta }))} />
         ) : (
           <p className="muted">Sin fotos todavía.</p>
         )}
