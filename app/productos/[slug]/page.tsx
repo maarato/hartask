@@ -525,7 +525,7 @@ export default async function ProductoPage({
                           <td>{x.variante ? <Color nombre={x.variante} /> : <span className="muted small">al vender</span>}</td>
                           <td className="muted" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                             {x.costeo ? (
-                              `${pesos(x.costeo.total)} / pz${x.costeo.completo ? '' : ' (incompleto)'}`
+                              `${pesos(x.unitario ?? 0)} / pz${x.sinEmpaque ? ', sin su caja' : ''}${x.completo ? '' : ' (incompleto)'}`
                             ) : (
                               <Link href={`/productos/${x.slug}#costo`} className="blocked small">
                                 sin costeo
@@ -976,8 +976,8 @@ export default async function ProductoPage({
               <button type="submit">Vendí</button>
             </form>
             <span className="muted small">
-              Un set no tiene stock propio: al venderlo se descuenta cada pieza. Para tener más, registra lo que fabriques
-              en la ficha de cada pieza.
+              Un set no tiene stock propio: al venderlo se descuenta cada pieza y lo suyo de “Lo que lleva” (la caja).
+              Para tener más, registra lo que fabriques en la ficha de cada pieza.
             </span>
           </>
         ) : null}

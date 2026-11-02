@@ -224,8 +224,9 @@ export function disponiblesSet(
 /**
  * Sells `n` of a set: each piece comes off the shelf, its quantity × n, from
  * its fixed variant or the one chosen for this sale, and is recorded as a sale
- * of that piece naming the set. Returns the pieces left negative, so the page
- * can say what was not actually there.
+ * of that piece naming the set; so does what the set takes of its own that has
+ * stock, like its box. Returns the pieces left negative, so the page can say
+ * what was not actually there.
  */
 export function venderSet(
   slug: string,
@@ -242,6 +243,11 @@ export function venderSet(
       const variante = p.variante ?? elegidas.get(p.slug) ?? null;
       moverProducto(p.slug, variante, -p.cantidad * n, 'venta', [`set: ${nombre}`, nota].filter(Boolean).join(' · '));
       tocados.push({ slug: p.slug, variante: limpio(variante) });
+    }
+    // A set is never made, so what it takes of its own (the box the pieces
+    // ship in) comes off the shelf when it is sold.
+    for (const l of costeoDe(slug)?.lineas.filter((l) => tieneStock(l.tipo)) ?? []) {
+      moverMaterial(l.insumo_id, l.color, -l.cantidad * n, 'venta', `${n} pz`, slug);
     }
   })();
   return listarStockProductos().filter(

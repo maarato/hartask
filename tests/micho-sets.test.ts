@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { agregarLinea, costeoDe, crearInsumo, todosLosCosteos } from '@/lib/micho/costos';
 import { piezasDe, ponerPieza, quitarPieza } from '@/lib/micho/sets';
-import { disponiblesSet, moverProducto, movimientos, stockPorProducto, venderSet } from '@/lib/micho/stock';
+import {
+  disponiblesSet,
+  fijarMaterial,
+  listarStockMateriales,
+  moverProducto,
+  movimientos,
+  stockPorProducto,
+  venderSet
+} from '@/lib/micho/stock';
 import { resetDb } from './helpers';
 
 beforeEach(() => resetDb());
@@ -102,6 +110,19 @@ describe('stock de un set', () => {
 
     const otra = venderSet('pareja', 'Pareja de gatos', 1, new Map([['gato-f', 'blanco']]));
     expect(otra.map((s) => [s.slug, s.variante, s.cantidad])).toEqual([['gato', 'negro', -1]]);
+  });
+
+  it('vender un set descuenta también lo suyo que lleva stock, como la caja, y no las horas de máquina', () => {
+    const { caja } = gatos();
+    const horas = crearInsumo({ nombre: 'Bambu A1', tipo: 'Máquina', unidad: 'h', precio: 4 });
+    ponerPieza('pareja', { slug: 'gato' });
+    agregarLinea('pareja', { insumoId: caja.id, cantidad: 1 });
+    agregarLinea('pareja', { insumoId: horas.id, cantidad: 0.2 });
+    fijarMaterial(caja.id, null, 90, null);
+
+    venderSet('pareja', 'Pareja de gatos', 2, new Map());
+    expect(listarStockMateriales().map((s) => [s.insumo, s.cantidad])).toEqual([['Caja', 88]]);
+    expect(movimientos({ slug: 'pareja' })[0]).toMatchObject({ insumo: 'Caja', motivo: 'venta', delta: -2, nota: '2 pz' });
   });
 
   it('no vende un producto que no se forma de otros', () => {

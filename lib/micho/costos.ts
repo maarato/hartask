@@ -58,8 +58,14 @@ export type Linea = {
 export type CostoPieza = Pieza & {
   /** The piece's own costing; null while it has none. */
   costeo: Costeo | null;
-  /** cantidad × the piece's total; null while the piece has no costing. */
+  /** True when the set has packaging of its own, so the piece ships in it and not in its own box. */
+  sinEmpaque: boolean;
+  /** What one piece adds to the set: its total, less its own packaging when `sinEmpaque`. */
+  unitario: number | null;
+  /** cantidad × unitario; null while the piece has no costing. */
   subtotal: number | null;
+  /** Every line that counts toward `unitario` has a price. */
+  completo: boolean;
 };
 
 export type Costeo = {
@@ -239,7 +245,17 @@ function armar(filas: Omit<Linea, 'subtotal'>[], piezas: CostoPieza[]): Costeo {
     lineas,
     piezas,
     total: lineas.reduce((s, l) => s + (l.subtotal ?? 0), 0) + piezas.reduce((s, p) => s + (p.subtotal ?? 0), 0),
-    completo: lineas.every((l) => l.subtotal !== null) && piezas.every((p) => p.costeo?.completo === true)
+    completo: lineas.every((l) => l.subtotal !== null) && piezas.every((p) => p.completo)
+  };
+}
+
+/** A piece's costing as part of a set: whole, or without its own packaging when the set has its own. */
+function comoPieza(c: Costeo, sinEmpaque: boolean): { unitario: number; completo: boolean } {
+  if (!sinEmpaque) return { unitario: c.total, completo: c.completo };
+  const fuera = c.lineas.filter((l) => l.tipo === 'Empaque');
+  return {
+    unitario: c.total - fuera.reduce((s, l) => s + (l.subtotal ?? 0), 0),
+    completo: c.lineas.every((l) => l.tipo === 'Empaque' || l.subtotal !== null) && c.piezas.every((p) => p.completo)
   };
 }
 
@@ -250,7 +266,9 @@ export function costeoDe(slug: string): Costeo | null {
 
 /**
  * Every product's costing: its own supply lines plus, for a set, each piece's
- * costing times how many it takes. Pieces are costed once and reused.
+ * costing times how many it takes. Pieces are costed once and reused. A set
+ * with packaging of its own (a box for the pair) ships its pieces together, so
+ * each piece counts without its own box.
  */
 export function todosLosCosteos(): Map<string, Costeo> {
   const filas = getDb().prepare(`${SELECT_LINEAS} ORDER BY l.slug, l.id`).all() as Omit<Linea, 'subtotal'>[];
@@ -265,10 +283,19 @@ export function todosLosCosteos(): Map<string, Costeo> {
     const suyas = piezas.get(slug) ?? [];
     let costeo: Costeo | null = null;
     if (propias.length || suyas.length) {
+      const sinEmpaque = propias.some((l) => l.tipo === 'Empaque');
       const conCosto = suyas.map((p): CostoPieza => {
         // sets.ts refuses a cycle; this only keeps a row written by hand from looping.
         const c = camino.has(p.slug) ? null : costear(p.slug, new Set([...camino, p.slug]));
-        return { ...p, costeo: c, subtotal: c ? c.total * p.cantidad : null };
+        const parte = c ? comoPieza(c, sinEmpaque) : null;
+        return {
+          ...p,
+          costeo: c,
+          sinEmpaque,
+          unitario: parte?.unitario ?? null,
+          subtotal: parte ? parte.unitario * p.cantidad : null,
+          completo: parte?.completo ?? false
+        };
       });
       costeo = armar(propias, conCosto);
     }
