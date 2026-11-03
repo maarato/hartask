@@ -159,6 +159,24 @@ describe('archivos del producto', () => {
       ['Vectores', ['logo.svg']]
     ]);
   });
+
+  it('pone hasta arriba el 3mf listo para producción, aunque otro también se fabrique', () => {
+    marcarArchivo('gato', 'Modelos/Gato.stl', { rol: 'Se fabrica', nota: null });
+    marcarArchivo('gato', 'Produccion/Gato final.3mf', { rol: 'Se fabrica', nota: null });
+    const [[, modelos]] = agrupar(
+      [
+        archivo('Modelos', 'Gato.stl', '.stl'),
+        archivo('Produccion', 'Gato final.3mf', '.3mf'),
+        archivo('Modelos', 'Borrador.3mf', '.3mf')
+      ],
+      marcasDe('gato')
+    );
+    expect(modelos.map((a) => [a.clave, a.produccion])).toEqual([
+      ['Produccion/Gato final.3mf', true],
+      ['Modelos/Gato.stl', false],
+      ['Modelos/Borrador.3mf', false]
+    ]);
+  });
 });
 
 describe('envío y paquete por producto', () => {

@@ -528,6 +528,7 @@ section[id], article[id] { scroll-margin-top:16px; }
 .badge[data-rol="Se fabrica"] { border-color:#2f9e6b; color:#82dcb2; }
 .badge[data-rol="Original"] { border-color:#3d6be0; color:#9dbaff; }
 .badge[data-rol="Prueba"] { border-style:dashed; color:#8b93a1; }
+.badge.produccion { background:#f5c542; border-color:#f5c542; color:#1f1a05; font-weight:600; }
 .visor-3d { flex:1 1 100%; display:flex; flex-direction:column; gap:6px; }
 .visor-3d-lienzo { width:100%; min-height:240px; border-radius:10px; overflow:hidden; background:#0e1216; }
 .visor-3d-lienzo canvas { display:block; touch-action:none; }

@@ -500,6 +500,7 @@ export default async function ProductoPage({
                       <a href={urlArchivo(a.ruta)} className="task-link archivo-nombre">
                         {a.clave}
                       </a>
+                      {a.produccion ? <span className="badge produccion">Producción</span> : null}
                       {a.rol ? (
                         <span className="badge" data-rol={a.rol}>
                           {a.rol}

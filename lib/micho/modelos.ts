@@ -77,19 +77,36 @@ export function marcarArchivo(slug: string, archivo: string, marca: { rol: strin
   ).run(slug, archivo, rol, nota);
 }
 
-export type ArchivoMarcado = Archivo & { clave: string; grupo: GrupoArchivo } & Marca;
+/** The 3mf ready for production: the final one, kept in the product's Produccion/ folder. */
+export function esDeProduccion(a: Pick<Archivo, 'subcarpeta' | 'ext'>): boolean {
+  return a.ext.toLowerCase() === '.3mf' && /^producci[oó]n$/i.test(a.subcarpeta.split('/')[0]);
+}
 
-/** Files by group in the fixed order; inside each, what gets made first, then the rest by folder and name. */
+export type ArchivoMarcado = Archivo & { clave: string; grupo: GrupoArchivo; produccion: boolean } & Marca;
+
+/**
+ * Files by group in the fixed order; inside each, the 3mf ready for
+ * production first, then what gets made, then the rest by folder and name.
+ */
 export function agrupar(archivos: Archivo[], marcas: Map<string, Marca>): [GrupoArchivo, ArchivoMarcado[]][] {
   const orden = (r: Rol | null) => (r ? ROLES.indexOf(r) : ROLES.length);
   const marcados = archivos.map((a): ArchivoMarcado => {
     const clave = claveArchivo(a);
-    return { ...a, clave, grupo: grupoDe(a.ext), ...(marcas.get(clave) ?? { rol: null, nota: null }) };
+    return {
+      ...a,
+      clave,
+      grupo: grupoDe(a.ext),
+      produccion: esDeProduccion(a),
+      ...(marcas.get(clave) ?? { rol: null, nota: null })
+    };
   });
   return GRUPOS_ARCHIVO.map((g) => [
     g,
     marcados
       .filter((a) => a.grupo === g)
-      .sort((a, b) => orden(a.rol) - orden(b.rol) || a.clave.localeCompare(b.clave))
+      .sort(
+        (a, b) =>
+          Number(b.produccion) - Number(a.produccion) || orden(a.rol) - orden(b.rol) || a.clave.localeCompare(b.clave)
+      )
   ] as [GrupoArchivo, ArchivoMarcado[]]).filter(([, lista]) => lista.length);
 }
