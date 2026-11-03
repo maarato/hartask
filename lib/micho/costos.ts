@@ -37,6 +37,12 @@ export type Insumo = {
   uso: string | null;
   /** Grams one unit weighs; a box's goes into its products' package weight. */
   peso_g: number | null;
+  /**
+   * What one unit really costs, when it is less than `precio`: base filament
+   * is costed at $1/m but bought at $0.70. Prices stay on `precio` so they are
+   * not set too low; this one is shown beside it. Null: the same as `precio`.
+   */
+  precio_real: number | null;
   notas: string | null;
   updated_at: string;
 };
@@ -56,6 +62,10 @@ export type Linea = {
   precio: number | null;
   /** cantidad × precio, or null when the supply has no price yet. */
   subtotal: number | null;
+  /** The supply's real price: its `precio_real`, or `precio` when it has none. */
+  precio_real: number | null;
+  /** cantidad × precio_real. */
+  subtotal_real: number | null;
 };
 
 /**
@@ -68,6 +78,8 @@ export type CostoVariante = {
   lineas: Linea[];
   /** Its lines and the product's pieces that have a price. */
   total: number;
+  /** The same at real prices. */
+  total_real: number;
   completo: boolean;
 };
 
@@ -81,6 +93,9 @@ export type CostoPieza = Pieza & {
   unitario: number | null;
   /** cantidad × unitario; null while the piece has no costing. */
   subtotal: number | null;
+  /** `unitario` and `subtotal` at real prices. */
+  unitario_real: number | null;
+  subtotal_real: number | null;
   /** Every line that counts toward `unitario` has a price. */
   completo: boolean;
 };
@@ -94,6 +109,9 @@ export type Costeo = {
   total: number;
   /** With variants, the dearest variant's total; the same as `total` otherwise. */
   hasta: number;
+  /** `total` and `hasta` at real prices (the cheapest and dearest variant's). */
+  total_real: number;
+  hasta_real: number;
   /** False when some supply or piece has no price: the total is then a floor. */
   completo: boolean;
   /** In the order their first line was added; empty when every unit takes the same. */
@@ -135,6 +153,8 @@ export type DatosInsumo = {
   precio?: number | null;
   /** Grams one unit weighs; left out, an update keeps the one it had. */
   pesoG?: number | null;
+  /** Real price per unit when it is less than the business one; left out, an update keeps it. */
+  precioReal?: number | null;
   notas?: string | null;
 };
 
@@ -155,8 +175,8 @@ export function crearInsumo(datos: DatosInsumo): Insumo {
   const p = precios(datos);
   const info = db
     .prepare(
-      `INSERT INTO micho_insumos (nombre, marca, tipo, unidad, precio, precio_compra, presentacion, peso_g, notas)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO micho_insumos (nombre, marca, tipo, unidad, precio, precio_compra, presentacion, peso_g, precio_real, notas)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       datos.nombre,
@@ -167,6 +187,7 @@ export function crearInsumo(datos: DatosInsumo): Insumo {
       p.compra,
       p.presentacion,
       datos.pesoG ?? null,
+      datos.precioReal ?? null,
       datos.notas ?? null
     );
   return db.prepare(`SELECT * FROM micho_insumos WHERE id = ?`).get(info.lastInsertRowid) as Insumo;
@@ -175,10 +196,12 @@ export function crearInsumo(datos: DatosInsumo): Insumo {
 export function actualizarInsumo(id: number, datos: DatosInsumo): void {
   const p = precios(datos);
   const conPeso = datos.pesoG !== undefined;
+  const conReal = datos.precioReal !== undefined;
   getDb()
     .prepare(
       `UPDATE micho_insumos SET nombre = ?, marca = ?, tipo = ?, unidad = ?, precio = ?, precio_compra = ?,
-              presentacion = ?, ${conPeso ? 'peso_g = ?, ' : ''}notas = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+              presentacion = ?, ${conPeso ? 'peso_g = ?, ' : ''}${conReal ? 'precio_real = ?, ' : ''}notas = ?,
+              updated_at = CURRENT_TIMESTAMP WHERE id = ?`
     )
     .run(
       datos.nombre,
@@ -189,6 +212,7 @@ export function actualizarInsumo(id: number, datos: DatosInsumo): void {
       p.compra,
       p.presentacion,
       ...(conPeso ? [datos.pesoG ?? null] : []),
+      ...(conReal ? [datos.precioReal ?? null] : []),
       datos.notas ?? null,
       id
     );
@@ -260,18 +284,17 @@ export function mismaVariante(a: string | null | undefined, b: string | null | u
  * `variante`, so nobody costs or takes stock for a version that does not exist.
  */
 export function costoDeVariante(costeo: Costeo, variante: string | null | undefined): CostoVariante | null {
-  if (!costeo.variantes.length) {
-    return { nombre: '', lineas: costeo.lineas, total: costeo.total, completo: costeo.completo };
-  }
+  if (!costeo.variantes.length) return todoElProducto(costeo);
   return costeo.variantes.find((v) => mismaVariante(v.nombre, variante)) ?? null;
+}
+
+function todoElProducto(costeo: Costeo): CostoVariante {
+  return { nombre: '', lineas: costeo.lineas, total: costeo.total, total_real: costeo.total_real, completo: costeo.completo };
 }
 
 /** The cheapest variant, or the whole product: what "from $X" means. */
 function masBarata(costeo: Costeo): CostoVariante {
-  return (
-    [...costeo.variantes].sort((a, b) => a.total - b.total)[0] ??
-    { nombre: '', lineas: costeo.lineas, total: costeo.total, completo: costeo.completo }
-  );
+  return [...costeo.variantes].sort((a, b) => a.total - b.total)[0] ?? todoElProducto(costeo);
 }
 
 export function borrarLinea(id: number): void {
@@ -288,13 +311,21 @@ export function nombreInsumo(i: Pick<Insumo, 'nombre' | 'marca'>): string {
 
 const SELECT_LINEAS = `
   SELECT l.id, l.slug, l.insumo_id, l.cantidad, l.color, l.nota, l.variante,
-         ${NOMBRE_INSUMO_SQL} AS insumo, i.tipo, i.unidad, i.precio
+         ${NOMBRE_INSUMO_SQL} AS insumo, i.tipo, i.unidad, i.precio, COALESCE(i.precio_real, i.precio) AS precio_real
     FROM micho_producto_insumos l JOIN micho_insumos i ON i.id = l.insumo_id`;
 
-function armar(filas: Omit<Linea, 'subtotal'>[], piezas: CostoPieza[]): Costeo {
-  const lineas = filas.map((f) => ({ ...f, subtotal: f.precio === null ? null : f.cantidad * f.precio }));
+type FilaLinea = Omit<Linea, 'subtotal' | 'subtotal_real'>;
+
+function armar(filas: FilaLinea[], piezas: CostoPieza[]): Costeo {
+  const lineas = filas.map((f) => ({
+    ...f,
+    subtotal: f.precio === null ? null : f.cantidad * f.precio,
+    subtotal_real: f.precio_real === null ? null : f.cantidad * f.precio_real
+  }));
   const sumar = (ls: Linea[]) => ({
     total: ls.reduce((s, l) => s + (l.subtotal ?? 0), 0) + piezas.reduce((s, p) => s + (p.subtotal ?? 0), 0),
+    total_real:
+      ls.reduce((s, l) => s + (l.subtotal_real ?? 0), 0) + piezas.reduce((s, p) => s + (p.subtotal_real ?? 0), 0),
     completo: ls.every((l) => l.subtotal !== null) && piezas.every((p) => p.completo)
   });
   const nombres: string[] = [];
@@ -305,14 +336,26 @@ function armar(filas: Omit<Linea, 'subtotal'>[], piezas: CostoPieza[]): Costeo {
   });
   if (!variantes.length) {
     const todo = sumar(lineas);
-    return { lineas, piezas, total: todo.total, hasta: todo.total, completo: todo.completo, variantes };
+    return {
+      lineas,
+      piezas,
+      total: todo.total,
+      hasta: todo.total,
+      total_real: todo.total_real,
+      hasta_real: todo.total_real,
+      completo: todo.completo,
+      variantes
+    };
   }
   const totales = variantes.map((v) => v.total);
+  const reales = variantes.map((v) => v.total_real);
   return {
     lineas,
     piezas,
     total: Math.min(...totales),
     hasta: Math.max(...totales),
+    total_real: Math.min(...reales),
+    hasta_real: Math.max(...reales),
     completo: variantes.every((v) => v.completo),
     variantes
   };
@@ -323,12 +366,17 @@ function armar(filas: Omit<Linea, 'subtotal'>[], piezas: CostoPieza[]): Costeo {
  * the set has its own. A piece with a fixed variant costs that variant; one
  * picked at sale costs its cheapest.
  */
-function comoPieza(c: Costeo, sinEmpaque: boolean, variante: string | null): { unitario: number; completo: boolean } {
+function comoPieza(
+  c: Costeo,
+  sinEmpaque: boolean,
+  variante: string | null
+): { unitario: number; unitario_real: number; completo: boolean } {
   const v = costoDeVariante(c, variante) ?? masBarata(c);
-  if (!sinEmpaque) return { unitario: v.total, completo: v.completo };
+  if (!sinEmpaque) return { unitario: v.total, unitario_real: v.total_real, completo: v.completo };
   const fuera = v.lineas.filter((l) => l.tipo === 'Empaque');
   return {
     unitario: v.total - fuera.reduce((s, l) => s + (l.subtotal ?? 0), 0),
+    unitario_real: v.total_real - fuera.reduce((s, l) => s + (l.subtotal_real ?? 0), 0),
     completo: v.lineas.every((l) => l.tipo === 'Empaque' || l.subtotal !== null) && c.piezas.every((p) => p.completo)
   };
 }
@@ -345,8 +393,8 @@ export function costeoDe(slug: string): Costeo | null {
  * each piece counts without its own box.
  */
 export function todosLosCosteos(): Map<string, Costeo> {
-  const filas = getDb().prepare(`${SELECT_LINEAS} ORDER BY l.slug, l.id`).all() as Omit<Linea, 'subtotal'>[];
-  const porSlug = new Map<string, Omit<Linea, 'subtotal'>[]>();
+  const filas = getDb().prepare(`${SELECT_LINEAS} ORDER BY l.slug, l.id`).all() as FilaLinea[];
+  const porSlug = new Map<string, FilaLinea[]>();
   for (const f of filas) porSlug.set(f.slug, [...(porSlug.get(f.slug) ?? []), f]);
   const piezas = todasLasPiezas();
   const hechos = new Map<string, Costeo | null>();
@@ -368,6 +416,8 @@ export function todosLosCosteos(): Map<string, Costeo> {
           sinEmpaque,
           unitario: parte?.unitario ?? null,
           subtotal: parte ? parte.unitario * p.cantidad : null,
+          unitario_real: parte?.unitario_real ?? null,
+          subtotal_real: parte ? parte.unitario_real * p.cantidad : null,
           completo: parte?.completo ?? false
         };
       });

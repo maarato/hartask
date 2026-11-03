@@ -214,6 +214,10 @@ CREATE TABLE IF NOT EXISTS micho_insumos (
   -- Lo que pesa una unidad, en gramos: el de una caja se suma al del producto
   -- para el peso del paquete.
   peso_g REAL,
+  -- Lo que de verdad cuesta una unidad cuando es menos que precio (filamento
+  -- base: $1/m de negocio, $0.70 real). Se muestra junto al de negocio; los
+  -- precios de venta salen del de negocio. NULL: el mismo precio.
+  precio_real REAL,
   notas TEXT,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(nombre, marca)

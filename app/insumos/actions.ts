@@ -39,6 +39,8 @@ function datos(formData: FormData): DatosInsumo | null {
     presentacion: numero(formData, 'presentacion'),
     // Only packaging shows the field; any other supply keeps the weight it had.
     pesoG: formData.has('peso_g') ? numero(formData, 'peso_g') || null : undefined,
+    // Blank: the real price is the business one.
+    precioReal: formData.has('precio_real') ? numero(formData, 'precio_real') : undefined,
     notas: text(formData, 'notas')
   };
 }

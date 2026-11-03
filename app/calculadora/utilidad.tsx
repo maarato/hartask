@@ -41,6 +41,7 @@ function Tarjeta({
   precio,
   precioDePrueba,
   costo,
+  costoReal,
   envio,
   envioTexto,
   ganancia,
@@ -51,6 +52,8 @@ function Tarjeta({
   precio: number | null;
   precioDePrueba: boolean;
   costo: number | null;
+  /** The product's cost at real prices, when it is less than `costo`: shown beside it, never priced from. */
+  costoReal: number | null;
   envio: number;
   envioTexto: string;
   ganancia: GananciaObjetivo;
@@ -114,7 +117,13 @@ function Tarjeta({
               <Fila etiqueta="Recibes" monto={pesos(r.recibes)} clase="desglose-total" />
               <Fila
                 etiqueta="Costo de producción"
-                detalle={costo === null ? 'falta: elige un producto con costeo o escríbelo arriba' : undefined}
+                detalle={
+                  costo === null
+                    ? 'falta: elige un producto con costeo o escríbelo arriba'
+                    : costoReal !== null
+                      ? `real ${pesos(costoReal)}`
+                      : undefined
+                }
                 monto={costo === null ? '—' : menos(costo)}
               />
               <tr className="desglose-total">
@@ -124,6 +133,9 @@ function Tarjeta({
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={costo === null ? 'muted' : claseGanancia(r.ganancia, costo, ganancia)}>
                   <strong>{costo === null ? '—' : pesos(r.ganancia)}</strong>
                   {costo === null ? null : <div className="small">margen {r.margen.toFixed(1)}%</div>}
+                  {costo !== null && costoReal !== null ? (
+                    <div className="small muted">real {pesos(r.ganancia + costo - costoReal)}</div>
+                  ) : null}
                 </td>
               </tr>
             </>
@@ -183,6 +195,9 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
   const variante = elegida?.nombre || null;
   const costoEscrito = aNumero(v('costo'));
   const costo = costoEscrito ?? elegida?.total ?? null;
+  // Only the product's own costing has a real cost; a cost written by hand is taken as it is.
+  const costoReal =
+    costoEscrito === null && elegida && elegida.total - elegida.total_real >= 0.005 ? elegida.total_real : null;
   const pv = aNumero(v('pv'));
   const precios = slug ? preciosDe(slug, variante) : new Map<number, number>();
   const envios = slug ? enviosDe(slug) : new Map<number, number>();
@@ -279,6 +294,7 @@ export function Utilidad({ v }: { v: (k: string) => string }) {
                 precio={pv ?? precios.get(c.id) ?? null}
                 precioDePrueba={pv !== null}
                 costo={costo}
+                costoReal={costoReal}
                 envio={envioEscrito ?? envioBase}
                 envioTexto={
                   envioEscrito !== null && envioEscrito !== envioBase

@@ -59,6 +59,7 @@ function estado(slug: string) {
       return {
         nombre: v.nombre,
         total: v.total,
+        total_real: v.total_real,
         completo: v.completo,
         precios: canales.filter((c) => suyos.has(c.id)).map((c) => ({ canal: c.nombre, precio: suyos.get(c.id)! }))
       };

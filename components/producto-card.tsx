@@ -28,6 +28,7 @@ export function CostoBadge({ costeo }: { costeo?: Costeo | null }) {
       {costeo.completo ? '' : '≥ '}
       {pesos(costeo.total)}
       {costeo.hasta !== costeo.total ? `–${pesos(costeo.hasta)}` : ''}
+      {costeo.total - costeo.total_real >= 0.005 ? <span> · real {pesos(costeo.total_real)}</span> : null}
     </span>
   );
 }

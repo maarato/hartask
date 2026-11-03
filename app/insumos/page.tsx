@@ -128,10 +128,23 @@ export default function InsumosPage() {
                       <span className="muted small">g</span>
                     </label>
                   ) : null}
+                  <label className="row campo-num">
+                    <span className="muted small">Real $</span>
+                    <input
+                      name="precio_real"
+                      inputMode="decimal"
+                      defaultValue={i.precio_real ?? ''}
+                      placeholder="="
+                      aria-label="Lo que de verdad cuesta una unidad"
+                      title="Si de verdad te cuesta menos que el precio de negocio (filamento base: $1/m de negocio, $0.70 real). Vacío: el mismo."
+                    />
+                    <span className="muted small">/ {i.unidad}</span>
+                  </label>
                   <input name="notas" defaultValue={i.notas ?? ''} placeholder="Notas (proveedor, presentación…)" />
                   <button type="submit">Guardar</button>
                   <span className="small precio-unitario" style={{ whiteSpace: 'nowrap' }}>
                     {i.precio !== null ? `= ${pesoUnitario(i.precio)} / ${i.unidad}` : <span className="blocked">sin precio</span>}
+                    {i.precio_real !== null ? ` · real ${pesoUnitario(i.precio_real)}` : ''}
                     {usos.get(i.id) ? ` · en ${usos.get(i.id)} producto${usos.get(i.id) === 1 ? '' : 's'}` : ''}
                   </span>
                   {!usos.get(i.id) && !conStock.has(i.id) ? (
@@ -221,7 +234,9 @@ export default function InsumosPage() {
           Pon lo que pagas y lo que trae cada compra, en la unidad en que lo vas a usar en cada producto. Filamento:
           $350 por 1000 g (carrete de 1 kg) → $0.35 / g. MDF: $45 por 1 hoja 30×30 cm. El color va en el stock y en
           cada producto, no aquí: un PLA sirve para todos los colores que compres al mismo precio. Las cajas (Empaque)
-          llevan cuánto pesa cada una: se suma al peso de cada producto para el peso de su paquete.
+          llevan cuánto pesa cada una: se suma al peso de cada producto para el peso de su paquete. “Real $” es lo que
+          de verdad te cuesta cuando es menos que el precio de negocio (filamento base: $1/m de negocio, $0.70 real):
+          los precios se calculan con el de negocio para no abaratar de más, y el real se muestra al lado.
         </span>
       </section>
     </div>

@@ -70,7 +70,9 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   // Micho Store: what a box weighs and what the product weighs unpacked, which
   // add up to the package's weight.
   { table: 'micho_insumos', column: 'peso_g', definition: 'REAL' },
-  { table: 'micho_producto_paquetes', column: 'peso_producto_g', definition: 'REAL' }
+  { table: 'micho_producto_paquetes', column: 'peso_producto_g', definition: 'REAL' },
+  // Micho Store: what a supply really costs, shown beside the business price.
+  { table: 'micho_insumos', column: 'precio_real', definition: 'REAL' }
 ];
 
 /** Tables whose rows are identified across origins by a uuid. */

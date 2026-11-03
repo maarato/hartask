@@ -115,6 +115,11 @@ function gramos(n: number): string {
   return `${Math.round(n)} g`;
 }
 
+/** Whether the real figure is worth showing: there is one and it is at least a cent below the business one. */
+function menosReal(negocio: number | null, real: number | null): boolean {
+  return negocio !== null && real !== null && negocio - real >= 0.005;
+}
+
 /** Where the summary's links jump to, in page order. */
 const SECCIONES: [string, string][] = [
   ['tareas', 'Tareas'],
@@ -197,6 +202,8 @@ export default async function ProductoPage({
   const variantes = costeo?.variantes ?? [];
   const elegida = costeo ? (costoDeVariante(costeo, v) ?? variantes[0]) : null;
   const varianteElegida = elegida?.nombre || null;
+  // What the real prices save on one piece: the profit at real cost is that much more.
+  const ahorroReal = elegida && menosReal(elegida.total, elegida.total_real) ? elegida.total - elegida.total_real : 0;
   const insumos = listarInsumos();
   const todoElStock = stockPorProducto();
   const stock = todoElStock.get(slug);
@@ -283,6 +290,9 @@ export default async function ProductoPage({
               <a href="#costo" className="cifra">
                 <span className="muted small">Costo por pieza</span>
                 <strong>{elegida ? pesos(elegida.total) : '—'}</strong>
+                {elegida && menosReal(elegida.total, elegida.total_real) ? (
+                  <span className="small">real {pesos(elegida.total_real)}</span>
+                ) : null}
                 <span className={`small ${!elegida || !elegida.completo ? 'margen-bajo' : 'muted'}`}>
                   {!costeo || !elegida
                     ? 'sin costeo'
@@ -330,6 +340,7 @@ export default async function ProductoPage({
                               · te quedan {pesos(r.ganancia)} ({r.margen.toFixed(0)}%)
                             </span>
                           ) : null}
+                          {r && ahorroReal ? <span className="muted">· real {pesos(r.ganancia + ahorroReal)}</span> : null}
                         </>
                       ) : (
                         <span className="muted">sin precio{sugerido !== null ? ` · sugerido ${pesos(sugerido)}` : ''}</span>
@@ -633,9 +644,13 @@ export default async function ProductoPage({
                           ) : (
                             `${pesos(l.precio)} / ${l.unidad}`
                           )}
+                          {menosReal(l.precio, l.precio_real) ? <div className="small">real {pesos(l.precio_real!)}</div> : null}
                         </td>
                         <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                           {l.subtotal === null ? '—' : pesos(l.subtotal)}
+                          {menosReal(l.subtotal, l.subtotal_real) ? (
+                            <div className="small muted">real {pesos(l.subtotal_real!)}</div>
+                          ) : null}
                         </td>
                         <td style={{ textAlign: 'right' }}>
                           <form action={quitarInsumoProductoAction}>
@@ -659,6 +674,7 @@ export default async function ProductoPage({
                     </td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <strong>{pesos(x.total)}</strong>
+                      {menosReal(x.total, x.total_real) ? <div className="small muted">real {pesos(x.total_real)}</div> : null}
                     </td>
                     <td />
                   </tr>
@@ -1021,6 +1037,7 @@ export default async function ProductoPage({
                       </td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={r && r.ganancia < 0 ? 'blocked' : undefined}>
                         {r ? <strong>{pesos(r.ganancia)}</strong> : '—'}
+                        {r && ahorroReal ? <div className="small muted">real {pesos(r.ganancia + ahorroReal)}</div> : null}
                       </td>
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} className={r ? claseGanancia(r.ganancia, r.costo, ganancia) : undefined}>
                         {r ? `${r.margen.toFixed(0)}%` : '—'}
@@ -1036,6 +1053,7 @@ export default async function ProductoPage({
           <span className="small margen-bajo">El costeo está incompleto (algún insumo sin precio): lo que te queda es menos.</span>
         ) : null}
         <span className="muted small">
+          {ahorroReal ? 'Lo que dice “real” usa lo que de verdad cuestan los insumos (filamento base a $0.70/m); el costo y el sugerido usan el precio de negocio para no abaratar de más. ' : null}
           Sugerido = (costo + ganancia objetivo + cargo fijo + envío) ÷ (1 − comisión − retenciones ÷ 1.16), redondeado
           hacia arriba; la ganancia objetivo se cambia en{' '}
           <Link href="/canales" className="task-link">
