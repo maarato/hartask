@@ -35,6 +35,8 @@ export type Insumo = {
   temp_cama: number | null;
   /** Usage notes: drying, fan, enclosure... */
   uso: string | null;
+  /** Grams one unit weighs; a box's goes into its products' package weight. */
+  peso_g: number | null;
   notas: string | null;
   updated_at: string;
 };
@@ -131,6 +133,8 @@ export type DatosInsumo = {
   presentacion?: number | null;
   /** Shortcut for a price already per unit: same as precioCompra with presentacion 1. */
   precio?: number | null;
+  /** Grams one unit weighs; left out, an update keeps the one it had. */
+  pesoG?: number | null;
   notas?: string | null;
 };
 
@@ -151,8 +155,8 @@ export function crearInsumo(datos: DatosInsumo): Insumo {
   const p = precios(datos);
   const info = db
     .prepare(
-      `INSERT INTO micho_insumos (nombre, marca, tipo, unidad, precio, precio_compra, presentacion, notas)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO micho_insumos (nombre, marca, tipo, unidad, precio, precio_compra, presentacion, peso_g, notas)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       datos.nombre,
@@ -162,6 +166,7 @@ export function crearInsumo(datos: DatosInsumo): Insumo {
       p.unitario,
       p.compra,
       p.presentacion,
+      datos.pesoG ?? null,
       datos.notas ?? null
     );
   return db.prepare(`SELECT * FROM micho_insumos WHERE id = ?`).get(info.lastInsertRowid) as Insumo;
@@ -169,10 +174,11 @@ export function crearInsumo(datos: DatosInsumo): Insumo {
 
 export function actualizarInsumo(id: number, datos: DatosInsumo): void {
   const p = precios(datos);
+  const conPeso = datos.pesoG !== undefined;
   getDb()
     .prepare(
       `UPDATE micho_insumos SET nombre = ?, marca = ?, tipo = ?, unidad = ?, precio = ?, precio_compra = ?,
-              presentacion = ?, notas = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+              presentacion = ?, ${conPeso ? 'peso_g = ?, ' : ''}notas = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
     )
     .run(
       datos.nombre,
@@ -182,6 +188,7 @@ export function actualizarInsumo(id: number, datos: DatosInsumo): void {
       p.unitario,
       p.compra,
       p.presentacion,
+      ...(conPeso ? [datos.pesoG ?? null] : []),
       datos.notas ?? null,
       id
     );

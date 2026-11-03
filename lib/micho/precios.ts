@@ -317,30 +317,35 @@ export function envioDe(canal: Canal, envios: Map<number, number>): number {
 }
 
 export type Paquete = {
-  /** The product packed, box included, in grams. */
+  /** The product packed, box included, in grams, as weighed; null: the product plus its box. */
   peso_g: number | null;
   /** "15×15×10 cm". */
   medidas: string | null;
+  /** The product unpacked, in grams. */
+  peso_producto_g: number | null;
 };
 
 export function paqueteDe(slug: string): Paquete {
-  const fila = getDb().prepare(`SELECT peso_g, medidas FROM micho_producto_paquetes WHERE slug = ?`).get(slug) as
-    | Paquete
-    | undefined;
-  return fila ?? { peso_g: null, medidas: null };
+  const fila = getDb()
+    .prepare(`SELECT peso_g, medidas, peso_producto_g FROM micho_producto_paquetes WHERE slug = ?`)
+    .get(slug) as Paquete | undefined;
+  return fila ?? { peso_g: null, medidas: null, peso_producto_g: null };
 }
 
-export function guardarPaquete(slug: string, p: Paquete): void {
+/** Only what is sent changes; with nothing left, the row goes. */
+export function guardarPaquete(slug: string, cambios: Partial<Paquete>): void {
   const db = getDb();
+  const p = { ...paqueteDe(slug), ...cambios };
   const medidas = p.medidas?.trim() || null;
-  if (p.peso_g === null && !medidas) {
+  if (p.peso_g === null && !medidas && p.peso_producto_g === null) {
     db.prepare(`DELETE FROM micho_producto_paquetes WHERE slug = ?`).run(slug);
     return;
   }
   db.prepare(
-    `INSERT INTO micho_producto_paquetes (slug, peso_g, medidas) VALUES (?, ?, ?)
-     ON CONFLICT(slug) DO UPDATE SET peso_g = excluded.peso_g, medidas = excluded.medidas, updated_at = CURRENT_TIMESTAMP`
-  ).run(slug, p.peso_g, medidas);
+    `INSERT INTO micho_producto_paquetes (slug, peso_g, medidas, peso_producto_g) VALUES (?, ?, ?, ?)
+     ON CONFLICT(slug) DO UPDATE SET peso_g = excluded.peso_g, medidas = excluded.medidas,
+       peso_producto_g = excluded.peso_producto_g, updated_at = CURRENT_TIMESTAMP`
+  ).run(slug, p.peso_g, medidas, p.peso_producto_g);
 }
 
 // ---------------------------------------------------------------------------

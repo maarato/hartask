@@ -211,6 +211,9 @@ CREATE TABLE IF NOT EXISTS micho_insumos (
   -- boquilla depende de la velocidad: micho_insumo_temperaturas.
   temp_cama REAL,
   uso TEXT,
+  -- Lo que pesa una unidad, en gramos: el de una caja se suma al del producto
+  -- para el peso del paquete.
+  peso_g REAL,
   notas TEXT,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(nombre, marca)
@@ -399,10 +402,13 @@ CREATE TABLE IF NOT EXISTS micho_producto_envios (
 );
 
 -- El paquete de un producto ya empacado, para consultar el envío en cada canal.
+-- peso_g es el que se pesó ya empacado; sin él, el paquete pesa lo que el
+-- producto sin empacar (peso_producto_g) más su caja.
 CREATE TABLE IF NOT EXISTS micho_producto_paquetes (
   slug TEXT PRIMARY KEY,
   peso_g REAL,
   medidas TEXT,
+  peso_producto_g REAL,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

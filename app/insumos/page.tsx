@@ -121,6 +121,13 @@ export default function InsumosPage() {
                   <input name="marca" defaultValue={i.marca} placeholder="Marca" aria-label="Marca" style={{ flex: '0 1 120px' }} />
                   <TipoSelect valor={i.tipo} />
                   <Compra precioCompra={i.precio_compra} presentacion={i.presentacion} unidad={i.unidad} />
+                  {i.tipo === 'Empaque' ? (
+                    <label className="row campo-num">
+                      <span className="muted small">Pesa</span>
+                      <input name="peso_g" inputMode="decimal" defaultValue={i.peso_g ?? ''} placeholder="?" aria-label="Peso de una unidad en gramos" />
+                      <span className="muted small">g</span>
+                    </label>
+                  ) : null}
                   <input name="notas" defaultValue={i.notas ?? ''} placeholder="Notas (proveedor, presentación…)" />
                   <button type="submit">Guardar</button>
                   <span className="small precio-unitario" style={{ whiteSpace: 'nowrap' }}>
@@ -213,7 +220,8 @@ export default function InsumosPage() {
         <span className="muted small">
           Pon lo que pagas y lo que trae cada compra, en la unidad en que lo vas a usar en cada producto. Filamento:
           $350 por 1000 g (carrete de 1 kg) → $0.35 / g. MDF: $45 por 1 hoja 30×30 cm. El color va en el stock y en
-          cada producto, no aquí: un PLA sirve para todos los colores que compres al mismo precio.
+          cada producto, no aquí: un PLA sirve para todos los colores que compres al mismo precio. Las cajas (Empaque)
+          llevan cuánto pesa cada una: se suma al peso de cada producto para el peso de su paquete.
         </span>
       </section>
     </div>

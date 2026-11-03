@@ -175,11 +175,16 @@ describe('envío y paquete por producto', () => {
     expect(enviosDe('gato').size).toBe(0);
   });
 
-  it('guarda el paquete y lo quita al quedar vacío', () => {
-    expect(paqueteDe('gato')).toEqual({ peso_g: null, medidas: null });
+  it('guarda el paquete, cambia solo lo que se manda y lo quita al quedar vacío', () => {
+    const vacio = { peso_g: null, medidas: null, peso_producto_g: null };
+    expect(paqueteDe('gato')).toEqual(vacio);
     guardarPaquete('gato', { peso_g: 1450, medidas: ' 25×20×20 cm ' });
-    expect(paqueteDe('gato')).toEqual({ peso_g: 1450, medidas: '25×20×20 cm' });
+    expect(paqueteDe('gato')).toEqual({ peso_g: 1450, medidas: '25×20×20 cm', peso_producto_g: null });
+    guardarPaquete('gato', { peso_producto_g: 612 });
+    expect(paqueteDe('gato')).toEqual({ peso_g: 1450, medidas: '25×20×20 cm', peso_producto_g: 612 });
     guardarPaquete('gato', { peso_g: null, medidas: '  ' });
-    expect(paqueteDe('gato')).toEqual({ peso_g: null, medidas: null });
+    expect(paqueteDe('gato')).toEqual({ ...vacio, peso_producto_g: 612 });
+    guardarPaquete('gato', { peso_producto_g: null });
+    expect(paqueteDe('gato')).toEqual(vacio);
   });
 });

@@ -66,7 +66,11 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   { table: 'micho_canales', column: 'retencion_iva_pct', definition: 'REAL' },
   { table: 'micho_canales', column: 'simulador_url', definition: 'TEXT' },
   // Micho Store: a supply line only one variant of the product takes.
-  { table: 'micho_producto_insumos', column: 'variante', definition: 'TEXT' }
+  { table: 'micho_producto_insumos', column: 'variante', definition: 'TEXT' },
+  // Micho Store: what a box weighs and what the product weighs unpacked, which
+  // add up to the package's weight.
+  { table: 'micho_insumos', column: 'peso_g', definition: 'REAL' },
+  { table: 'micho_producto_paquetes', column: 'peso_producto_g', definition: 'REAL' }
 ];
 
 /** Tables whose rows are identified across origins by a uuid. */

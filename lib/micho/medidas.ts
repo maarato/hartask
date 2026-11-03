@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { getDb } from '@/lib/db/client';
-import { type Archivo, rutaDeProducto } from '@/lib/micho/catalogo';
+import { type Archivo, listarProductos, rutaDeProducto } from '@/lib/micho/catalogo';
 import { agregarLinea, borrarLinea, costeoDe, listarInsumos, nombreInsumo } from '@/lib/micho/costos';
 import { guardarPaquete, paqueteDe } from '@/lib/micho/precios';
 import { listarStockMateriales } from '@/lib/micho/stock';
@@ -8,7 +8,8 @@ import { listarStockMateriales } from '@/lib/micho/stock';
 /**
  * Sizes in centimetres, the way a box is measured: a product's from what was
  * written for it or from its models (STL and OBJ come in mm), a box's from its
- * name ("Caja 30×30×15 cm"), and which box a product fits in.
+ * name ("Caja 30×30×15 cm"), which box a product fits in, and what the
+ * package weighs with it.
  */
 
 /** Width, depth and height in cm, in no particular order. */
@@ -278,7 +279,77 @@ export function usarCaja(slug: string, insumoId: number): boolean {
   getDb().transaction(() => {
     for (const l of lineas) if (esCaja.has(l.insumo_id) && l.insumo_id !== insumoId) borrarLinea(l.id);
     if (!lineas.some((l) => l.insumo_id === insumoId)) agregarLinea(slug, { insumoId, cantidad: 1 });
-    guardarPaquete(slug, { peso_g: paqueteDe(slug).peso_g, medidas: formatoMedidas(caja.medidas) });
+    guardarPaquete(slug, { medidas: formatoMedidas(caja.medidas) });
   })();
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Package weight
+// ---------------------------------------------------------------------------
+
+export type PesoPaquete = {
+  /** Grams: as weighed packed when written, else `suma`. */
+  total: number | null;
+  /** 'pesado': weighed already packed; 'suma': the product plus its packaging. */
+  origen: 'pesado' | 'suma';
+  /** The product plus its packaging, in grams; null while a weight is missing. */
+  suma: number | null;
+  /** The product unpacked: its own weight, or a set's pieces added up. */
+  producto: number | null;
+  /** Whether `producto` is a set's pieces added up. */
+  dePiezas: boolean;
+  /** The boxes it takes (and other packaging with a weight), each with one unit's weight. */
+  empaque: { nombre: string; cantidad: number; peso_g: number | null }[];
+  /** What has no weight yet: "el producto", a piece's or a box's name. */
+  faltan: string[];
+};
+
+/**
+ * What the package weighs: the weight written after weighing it packed, or the
+ * product unpacked plus its boxes. Stretch wrap and tape are not counted, so
+ * packaging without a weight only counts when it is a box. A set with no weight
+ * of its own weighs its pieces: without their boxes when it has one of its own,
+ * with them otherwise.
+ */
+export function pesoPaquete(slug: string, camino: Set<string> = new Set([slug])): PesoPaquete {
+  const paquete = paqueteDe(slug);
+  const costeo = costeoDe(slug);
+  const pesos = new Map(listarInsumos().map((i) => [i.id, i.peso_g]));
+  const esCaja = new Set(listarCajas().map((c) => c.insumo_id));
+  const faltan: string[] = [];
+
+  let producto = paquete.peso_producto_g;
+  const piezas = producto === null ? (costeo?.piezas ?? []) : [];
+  if (piezas.length) {
+    const nombres = new Map(listarProductos().map((p) => [p.slug, p.nombre]));
+    let suma: number | null = 0;
+    for (const p of piezas) {
+      // sets.ts refuses a cycle; this only keeps a row written by hand from looping.
+      const suyo = camino.has(p.slug) ? null : pesoPaquete(p.slug, new Set([...camino, p.slug]));
+      const una = suyo ? (p.sinEmpaque ? suyo.producto : suyo.total) : null;
+      if (una === null) faltan.push(nombres.get(p.slug) ?? p.slug);
+      suma = una === null || suma === null ? null : suma + una * p.cantidad;
+    }
+    producto = suma;
+  } else if (producto === null) faltan.push('el producto');
+
+  const empaque = (costeo?.lineas ?? [])
+    .filter((l) => l.tipo === 'Empaque' && !l.variante && (esCaja.has(l.insumo_id) || pesos.get(l.insumo_id) != null))
+    .map((l) => ({ nombre: l.insumo, cantidad: l.cantidad, peso_g: pesos.get(l.insumo_id) ?? null }));
+  for (const e of empaque) if (e.peso_g === null) faltan.push(e.nombre);
+
+  const suma =
+    producto === null || empaque.some((e) => e.peso_g === null)
+      ? null
+      : empaque.reduce((s, e) => s + e.peso_g! * e.cantidad, producto);
+  return {
+    total: paquete.peso_g ?? suma,
+    origen: paquete.peso_g !== null ? 'pesado' : 'suma',
+    suma,
+    producto,
+    dePiezas: piezas.length > 0,
+    empaque,
+    faltan
+  };
 }

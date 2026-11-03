@@ -139,11 +139,18 @@ export async function guardarPaqueteAction(formData: FormData): Promise<void> {
   refrescar();
 }
 
-/** The product's own size, unpacked; a blank field goes back to its name or its models. */
+/**
+ * The product's own size and weight, unpacked; a blank size goes back to its
+ * name or its models, a blank weight to none (a set: its pieces').
+ */
 export async function guardarMedidasProductoAction(formData: FormData): Promise<void> {
   const slug = text(formData, 'slug');
   if (!slug || !listarProductos().some((p) => p.slug === slug)) return;
   guardarMedidasEscritas(slug, text(formData, 'medidas'));
+  if (formData.has('peso_producto_g')) {
+    const peso = numero(formData, 'peso_producto_g');
+    guardarPaquete(slug, { peso_producto_g: peso !== null && peso > 0 ? peso : null });
+  }
   refrescar();
 }
 

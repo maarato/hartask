@@ -3,8 +3,18 @@ import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 import { listarProductos, rutaDeProducto } from '@/lib/micho/catalogo';
 import { agregarLinea, borrarLinea, costeoDe, listarInsumos, mismaVariante, nombreInsumo } from '@/lib/micho/costos';
+import { pesoPaquete } from '@/lib/micho/medidas';
 import { marcarArchivo } from '@/lib/micho/modelos';
-import { enviosDe, fijarEnvio, fijarPrecio, listarCanales, preciosDe } from '@/lib/micho/precios';
+import {
+  enviosDe,
+  fijarEnvio,
+  fijarPrecio,
+  guardarPaquete,
+  listarCanales,
+  type Paquete,
+  paqueteDe,
+  preciosDe
+} from '@/lib/micho/precios';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,11 +31,14 @@ type Body = {
   }[];
   precios?: { canal?: string; canal_id?: number; variante?: string | null; precio?: number | null; envio?: number | null }[];
   archivos?: { archivo?: string; rol?: string | null; nota?: string | null }[];
+  /** Grams: the product unpacked, and the package as weighed packed (null: the product plus its box). */
+  paquete?: { peso_producto_g?: number | null; peso_g?: number | null; medidas?: string | null };
 };
 
 /**
  * The product's costing and, per channel, its rates with this product's price
- * and shipping; with variants, each one's cost and price per channel too.
+ * and shipping; with variants, each one's cost and price per channel too; and
+ * its package, with what it weighs.
  */
 function estado(slug: string) {
   const costeo = costeoDe(slug);
@@ -35,6 +48,7 @@ function estado(slug: string) {
   return {
     slug,
     costeo,
+    paquete: { ...paqueteDe(slug), peso: pesoPaquete(slug) },
     canales: canales.map((c) => ({
       ...c,
       precio: precios.get(c.id) ?? null,
@@ -68,8 +82,8 @@ export async function GET(_req: Request, { params }: Ctx) {
  * for one variant when `variante` is sent (one the product has, or gets in this
  * same request), and its shipping when `envio` is sent (null: the channel's
  * usual one).
- * A file gets its mark ("Se fabrica"...). Everything is checked before anything
- * is written.
+ * A file gets its mark ("Se fabrica"...). `paquete` changes only the fields
+ * sent (null clears one). Everything is checked before anything is written.
  */
 export async function POST(request: Request, { params }: Ctx) {
   const { slug } = await params;
@@ -113,6 +127,14 @@ export async function POST(request: Request, { params }: Ctx) {
     if (!abs || !existsSync(abs)) errores.push(`no existe en ${producto.carpeta}: ${archivo}`);
     return { archivo, rol: a.rol ?? null, nota: a.nota ?? null };
   });
+  const paquete: Partial<Paquete> = {};
+  for (const campo of ['peso_producto_g', 'peso_g'] as const) {
+    const v = body.paquete?.[campo];
+    if (v === undefined) continue;
+    if (v !== null && !(typeof v === 'number' && v > 0)) errores.push(`paquete.${campo} no válido`);
+    paquete[campo] = v;
+  }
+  if (body.paquete?.medidas !== undefined) paquete.medidas = body.paquete.medidas;
   if (errores.length) return NextResponse.json({ error: errores.join('; ') }, { status: 400 });
 
   const actuales = costeoDe(slug)?.lineas ?? [];
@@ -127,6 +149,7 @@ export async function POST(request: Request, { params }: Ctx) {
     if (p.envio !== undefined) fijarEnvio(slug, p.canalId, p.envio !== null && p.envio >= 0 ? p.envio : null);
   }
   for (const a of archivos) marcarArchivo(slug, a.archivo, { rol: a.rol, nota: a.nota });
+  if (Object.keys(paquete).length) guardarPaquete(slug, paquete);
 
   revalidatePath('/productos');
   revalidatePath('/productos/[slug]', 'page');

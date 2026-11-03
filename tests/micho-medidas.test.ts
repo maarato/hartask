@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { configPath, resetConfigCache } from '@/lib/hartask/config';
-import { agregarLinea, costeoDe, crearInsumo } from '@/lib/micho/costos';
+import { actualizarInsumo, agregarLinea, costeoDe, crearInsumo, listarInsumos } from '@/lib/micho/costos';
 import {
   apiladas,
   cajaSugerida,
@@ -19,9 +19,11 @@ import {
   medidasEscritas,
   medidasObj,
   medidasStl,
+  pesoPaquete,
   usarCaja
 } from '@/lib/micho/medidas';
 import { guardarPaquete, paqueteDe } from '@/lib/micho/precios';
+import { ponerPieza } from '@/lib/micho/sets';
 import { fijarMaterial } from '@/lib/micho/stock';
 import { resetDb } from './helpers';
 
@@ -187,12 +189,62 @@ describe('cajas', () => {
       ['Cinta canela', 60],
       ['Caja 15×10×5 cm', 1]
     ]);
-    expect(paqueteDe('mario')).toEqual({ peso_g: 250, medidas: '15 × 10 × 5 cm' });
+    expect(paqueteDe('mario')).toEqual({ peso_g: 250, medidas: '15 × 10 × 5 cm', peso_producto_g: null });
 
     // Twice is the same as once.
     usarCaja('mario', chica.id);
     expect(costeoDe('mario')?.lineas).toHaveLength(2);
     expect(usarCaja('mario', cinta.id)).toBe(false);
+  });
+});
+
+describe('peso del paquete', () => {
+  function caja(nombre: string, pesoG?: number) {
+    return crearInsumo({ nombre, tipo: 'Empaque', unidad: 'caja', pesoG });
+  }
+
+  it('suma el producto y su caja; la cinta sin peso no cuenta y lo pesado ya empacado manda', () => {
+    const c = caja('Caja 30×15×15 cm');
+    const cinta = crearInsumo({ nombre: 'Cinta canela', tipo: 'Empaque', unidad: 'cm' });
+    agregarLinea('gato', { insumoId: c.id, cantidad: 1 });
+    agregarLinea('gato', { insumoId: cinta.id, cantidad: 60 });
+    expect(pesoPaquete('gato')).toMatchObject({ total: null, suma: null, faltan: ['el producto', 'Caja 30×15×15 cm'] });
+
+    guardarPaquete('gato', { peso_producto_g: 612 });
+    actualizarInsumo(c.id, { nombre: c.nombre, tipo: 'Empaque', unidad: 'caja', pesoG: 180 });
+    expect(pesoPaquete('gato')).toMatchObject({
+      total: 792,
+      origen: 'suma',
+      producto: 612,
+      empaque: [{ nombre: 'Caja 30×15×15 cm', cantidad: 1, peso_g: 180 }],
+      faltan: []
+    });
+    // Saving the box without the field keeps its weight.
+    actualizarInsumo(c.id, { nombre: c.nombre, tipo: 'Empaque', unidad: 'caja', precio: 18 });
+    expect(listarInsumos().find((i) => i.id === c.id)?.peso_g).toBe(180);
+
+    guardarPaquete('gato', { peso_g: 800 });
+    expect(pesoPaquete('gato')).toMatchObject({ total: 800, origen: 'pesado', suma: 792 });
+  });
+
+  it('un set sin peso propio pesa sus piezas: sin su caja si el set lleva la suya, con ella si no', () => {
+    const chica = caja('Caja 30×15×15 cm', 180);
+    const grande = caja('Caja 26×25×15 cm', 200);
+    agregarLinea('gato', { insumoId: chica.id, cantidad: 1 });
+    agregarLinea('gato-f', { insumoId: chica.id, cantidad: 1 });
+    guardarPaquete('gato', { peso_producto_g: 612 });
+    ponerPieza('pareja', { slug: 'gato' });
+    ponerPieza('pareja', { slug: 'gato-f' });
+    expect(pesoPaquete('pareja')).toMatchObject({ total: null, dePiezas: true, faltan: ['gato-f'] });
+
+    guardarPaquete('gato-f', { peso_producto_g: 378 });
+    expect(pesoPaquete('pareja')).toMatchObject({ total: 612 + 180 + 378 + 180, empaque: [] });
+
+    agregarLinea('pareja', { insumoId: grande.id, cantidad: 1 });
+    expect(pesoPaquete('pareja')).toMatchObject({ total: 612 + 378 + 200, producto: 990, faltan: [] });
+
+    guardarPaquete('pareja', { peso_producto_g: 1000 });
+    expect(pesoPaquete('pareja')).toMatchObject({ total: 1200, dePiezas: false });
   });
 });
 

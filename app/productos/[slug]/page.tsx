@@ -32,6 +32,7 @@ import {
   medidasDeModelo,
   medidasDelProducto,
   medidasEscritas,
+  pesoPaquete,
   type Pieza
 } from '@/lib/micho/medidas';
 import { agrupar, marcasDe, ROLES, seVeEn3D } from '@/lib/micho/modelos';
@@ -108,6 +109,10 @@ function fechaLocal(utc: string): string {
 
 function sinAcentos(s: string): string {
   return s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+}
+
+function gramos(n: number): string {
+  return `${Math.round(n)} g`;
 }
 
 /** Where the summary's links jump to, in page order. */
@@ -204,6 +209,7 @@ export default async function ProductoPage({
   const precios = preciosDe(slug, varianteElegida);
   const envios = enviosDe(slug);
   const paquete = paqueteDe(slug);
+  const peso = pesoPaquete(slug);
   const ganancia = gananciaObjetivo();
   const grupos = agrupar(p.archivos, marcasDe(slug));
   const seFabrican = grupos.flatMap(([, l]) => l).filter((a) => a.rol === 'Se fabrica').length;
@@ -778,6 +784,16 @@ export default async function ProductoPage({
               aria-label="Medidas del producto sin empacar"
               style={{ flex: '1 1 160px' }}
             />
+            <label className="row campo-num">
+              <input
+                name="peso_producto_g"
+                inputMode="decimal"
+                defaultValue={paquete.peso_producto_g ?? ''}
+                placeholder={peso.dePiezas && peso.producto !== null ? String(Math.round(peso.producto)) : '?'}
+                aria-label="Peso del producto sin empacar en gramos"
+              />
+              <span className="muted small">g</span>
+            </label>
             <button type="submit" className="mini">
               Guardar
             </button>
@@ -869,7 +885,13 @@ export default async function ProductoPage({
           <input type="hidden" name="slug" value={slug} />
           <span className="muted small">Paquete</span>
           <label className="row campo-num">
-            <input name="peso_g" inputMode="decimal" defaultValue={paquete.peso_g ?? ''} placeholder="?" aria-label="Peso del paquete en gramos" />
+            <input
+              name="peso_g"
+              inputMode="decimal"
+              defaultValue={paquete.peso_g ?? ''}
+              placeholder={peso.suma !== null ? String(Math.round(peso.suma)) : '?'}
+              aria-label="Peso del paquete ya empacado en gramos"
+            />
             <span className="muted small">g</span>
           </label>
           <input
@@ -884,6 +906,30 @@ export default async function ProductoPage({
           </button>
         </form>
         <span className="muted small">
+          {peso.origen === 'pesado' ? (
+            `Pesado ya empacado${peso.suma !== null ? ` (la suma da ${gramos(peso.suma)})` : ''}: bórralo para usar la suma. `
+          ) : peso.suma !== null ? (
+            `Pesa ${gramos(peso.suma)}: ${peso.dePiezas ? 'sus piezas' : 'el producto'} ${gramos(peso.producto!)}${peso.empaque
+              .map((e) => ` + ${e.nombre}${e.cantidad !== 1 ? ` ×${cantidad(e.cantidad)}` : ''} ${gramos(e.peso_g! * e.cantidad)}`)
+              .join('')}, sin emplaye; si lo pesas ya empacado, escríbelo. `
+          ) : (
+            <>
+              Para el peso del paquete falta pesar: {peso.faltan.join(', ')}
+              {peso.faltan.includes('el producto') ? ' (va junto a sus medidas, arriba)' : ''}
+              {peso.dePiezas && peso.producto === null ? ' (cada pieza, en su página)' : ''}
+              {peso.empaque.some((e) => e.peso_g === null) ? (
+                <>
+                  {' '}
+                  (las cajas, en{' '}
+                  <Link href="/insumos" className="task-link">
+                    Insumos
+                  </Link>
+                  )
+                </>
+              ) : null}
+              .{' '}
+            </>
+          )}
           {cajas.length ? `Caja: ${cajas.join(', ')}. ` : 'Sin caja en “Lo que lleva”. '}
           Con el peso y las medidas del producto ya empacado, revisa el envío en el simulador de cada canal y anótalo en su
           fila: si lo dejas vacío se usa el de siempre del canal.

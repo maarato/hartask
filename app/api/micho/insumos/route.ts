@@ -13,6 +13,8 @@ type Entrada = {
   precio?: number | null;
   precio_compra?: number | null;
   presentacion?: number | null;
+  /** Grams one unit weighs (a box: what it adds to the package). */
+  peso_g?: number | null;
   notas?: string | null;
 };
 
@@ -35,6 +37,9 @@ export async function POST(request: Request) {
   for (const e of entradas) {
     const nombre = e.nombre?.trim();
     if (!nombre) return NextResponse.json({ error: '`nombre` es obligatorio', cambios }, { status: 400 });
+    if (e.peso_g != null && !(typeof e.peso_g === 'number' && e.peso_g > 0)) {
+      return NextResponse.json({ error: `${nombre}: \`peso_g\` no válido`, cambios }, { status: 400 });
+    }
     const marca = e.marca?.trim();
     const actual = listarInsumos().find((i) =>
       marca === undefined ? nombreInsumo(i) === nombre || i.nombre === nombre : i.nombre === nombre && i.marca === marca
@@ -51,6 +56,7 @@ export async function POST(request: Request) {
       tipo: e.tipo ?? actual?.tipo,
       unidad: e.unidad?.trim() || actual?.unidad || '',
       notas: e.notas !== undefined ? e.notas : (actual?.notas ?? null),
+      pesoG: e.peso_g !== undefined ? e.peso_g : (actual?.peso_g ?? null),
       ...precio
     };
     if (!datos.unidad) return NextResponse.json({ error: `${nombre}: falta \`unidad\``, cambios }, { status: 400 });

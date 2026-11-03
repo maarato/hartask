@@ -37,6 +37,8 @@ function datos(formData: FormData): DatosInsumo | null {
     tipo: text(formData, 'tipo'),
     precioCompra: numero(formData, 'precio_compra'),
     presentacion: numero(formData, 'presentacion'),
+    // Only packaging shows the field; any other supply keeps the weight it had.
+    pesoG: formData.has('peso_g') ? numero(formData, 'peso_g') || null : undefined,
     notas: text(formData, 'notas')
   };
 }
