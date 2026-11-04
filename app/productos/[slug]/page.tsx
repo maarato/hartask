@@ -36,6 +36,7 @@ import {
   type Pieza
 } from '@/lib/micho/medidas';
 import { agrupar, marcasDe, ROLES, seVeEn3D } from '@/lib/micho/modelos';
+import { type ClavePublicacion, PUBLICACIONES, publicacionesDe } from '@/lib/micho/publicaciones';
 import {
   canalCompleto,
   claseGanancia,
@@ -67,6 +68,7 @@ import {
   guardarMedidasProductoAction,
   guardarPaqueteAction,
   marcarArchivoAction,
+  marcarPublicacionAction,
   quitarInsumoProductoAction,
   usarCajaAction
 } from './actions';
@@ -171,6 +173,38 @@ function VarianteChips({
         </Link>
       ))}
     </nav>
+  );
+}
+
+/** Where a validated product is already for sale: one check per place, each its own form. */
+function Publicaciones({ slug, hechas }: { slug: string; hechas: Map<ClavePublicacion, string> }) {
+  return (
+    <section className="card publicaciones" id="publicado" aria-label="Dónde está publicado">
+      {PUBLICACIONES.map((pub) => {
+        const desde = hechas.get(pub.clave);
+        return (
+          <form key={pub.clave} action={marcarPublicacionAction}>
+            <input type="hidden" name="slug" value={slug} />
+            <input type="hidden" name="clave" value={pub.clave} />
+            <input type="hidden" name="publicado" value={desde ? '0' : '1'} />
+            <button
+              type="submit"
+              className="publicacion"
+              aria-pressed={!!desde}
+              title={desde ? 'Quitar la marca' : 'Marcar como publicado'}
+            >
+              <span className="publicacion-caja" aria-hidden="true">
+                {desde ? '✓' : ''}
+              </span>
+              <span className="stack" style={{ gap: 0 }}>
+                <strong>{pub.nombre}</strong>
+                <span className="muted small">{desde ? `desde ${desde}` : pub.detalle}</span>
+              </span>
+            </button>
+          </form>
+        );
+      })}
+    </section>
   );
 }
 
@@ -280,6 +314,8 @@ export default async function ProductoPage({
           ) : null}
         </span>
       </header>
+
+      {p.estado === 'Listo' ? <Publicaciones slug={slug} hechas={publicacionesDe(slug)} /> : null}
 
       <article className="card stack" id="resumen">
         <div className="resumen-cuerpo">

@@ -12,6 +12,7 @@ import { asegurarFicha, CATEGORIA } from '@/lib/micho/fichas';
 import { fijarHolguraCaja, guardarMedidasEscritas, usarCaja } from '@/lib/micho/medidas';
 import { claveArchivo, marcarArchivo } from '@/lib/micho/modelos';
 import { fijarEnvio, fijarPrecio, guardarPaquete } from '@/lib/micho/precios';
+import { esPublicacion, marcarPublicacion } from '@/lib/micho/publicaciones';
 import { ponerPieza, quitarPieza } from '@/lib/micho/sets';
 
 function text(formData: FormData, field: string): string | null {
@@ -181,6 +182,15 @@ export async function marcarArchivoAction(formData: FormData): Promise<void> {
   const p = slug ? detalleProducto(slug) : null;
   if (!slug || !archivo || !p?.archivos.some((a) => claveArchivo(a) === archivo)) return;
   marcarArchivo(slug, archivo, { rol: text(formData, 'rol'), nota: text(formData, 'nota') });
+  refrescar();
+}
+
+/** Checks or unchecks one place the product is published in (ML, Tienda, Cults3D). */
+export async function marcarPublicacionAction(formData: FormData): Promise<void> {
+  const slug = text(formData, 'slug');
+  const clave = text(formData, 'clave');
+  if (!slug || !listarProductos().some((p) => p.slug === slug) || !esPublicacion(clave)) return;
+  marcarPublicacion(slug, clave, text(formData, 'publicado') === '1');
   refrescar();
 }
 

@@ -447,3 +447,12 @@ CREATE TABLE IF NOT EXISTS micho_producto_piezas (
   variante TEXT,
   PRIMARY KEY (slug, pieza_slug)
 );
+
+-- Dónde ya está a la venta cada producto validado: Mercado Libre, la tienda propia
+-- (Tiendanube) y Cults3D (el STL). Una fila por lugar marcado; desmarcar la borra.
+CREATE TABLE IF NOT EXISTS micho_producto_publicaciones (
+  slug TEXT NOT NULL,
+  canal TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (slug, canal)
+);
