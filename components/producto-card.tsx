@@ -72,7 +72,6 @@ export function ProductoCard({
           {avance.pendientes} {avance.pendientes === 1 ? 'tarea pendiente' : 'tareas pendientes'}
         </span>
       ) : null}
-      {p.notas ? <span className="muted small">{p.notas}</span> : null}
     </>
   );
   return (
