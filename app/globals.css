@@ -525,6 +525,8 @@ section[id], article[id] { scroll-margin-top:16px; }
 .archivo { display:flex; flex-direction:column; gap:4px; padding:8px 0; border-bottom:1px solid #1e242c; }
 .archivo:last-child { border-bottom:0; }
 .archivo-nombre { overflow-wrap:anywhere; }
+.copiar-ruta { margin:0; gap:8px; flex-wrap:nowrap; align-items:flex-start; }
+.copiar-ruta code { flex:1 1 auto; min-width:0; font-size:12px; overflow-wrap:anywhere; user-select:all; }
 .badge[data-rol="Se fabrica"] { border-color:#2f9e6b; color:#82dcb2; }
 .badge[data-rol="Original"] { border-color:#3d6be0; color:#9dbaff; }
 .badge[data-rol="Prueba"] { border-style:dashed; color:#8b93a1; }

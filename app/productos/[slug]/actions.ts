@@ -1,10 +1,12 @@
 'use server';
 
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { addNote, createTask, setTaskStatus, updateTask } from '@/lib/hartask/repositories/tasks';
 import { isTaskStatus } from '@/lib/hartask/types';
-import { detalleProducto, listarProductos } from '@/lib/micho/catalogo';
+import { detalleProducto, listarProductos, rutaDeProducto } from '@/lib/micho/catalogo';
 import { agregarLinea, borrarLinea } from '@/lib/micho/costos';
 import { asegurarFicha, CATEGORIA } from '@/lib/micho/fichas';
 import { fijarHolguraCaja, guardarMedidasEscritas, usarCaja } from '@/lib/micho/medidas';
@@ -180,6 +182,19 @@ export async function marcarArchivoAction(formData: FormData): Promise<void> {
   if (!slug || !archivo || !p?.archivos.some((a) => claveArchivo(a) === archivo)) return;
   marcarArchivo(slug, archivo, { rol: text(formData, 'rol'), nota: text(formData, 'nota') });
   refrescar();
+}
+
+/**
+ * Opens the product's folder in the Explorer of the PC that runs Hartask (also
+ * when the button is pressed from the phone). The path comes from the
+ * catalogue, never from the request, so nothing else on the disk can be opened.
+ */
+export async function abrirCarpetaAction(slug: string): Promise<boolean> {
+  const p = detalleProducto(slug);
+  const abs = p?.carpeta ? rutaDeProducto(p.carpeta) : null;
+  if (process.platform !== 'win32' || !abs || !existsSync(abs)) return false;
+  spawn('explorer.exe', [abs], { detached: true, stdio: 'ignore' }).unref();
+  return true;
 }
 
 /**

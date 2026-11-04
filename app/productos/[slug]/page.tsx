@@ -53,6 +53,7 @@ import {
 import { disponiblesSet, movimientos, stockPorProducto } from '@/lib/micho/stock';
 import { fabricarAction, salidaProductoAction, venderSetAction } from '../../stock/actions';
 import {
+  abrirCarpetaAction,
   agregarHallazgoAction,
   agregarInsumoProductoAction,
   ponerPiezaAction,
@@ -69,7 +70,8 @@ import {
   quitarInsumoProductoAction,
   usarCajaAction
 } from './actions';
-import { detalleProducto, ESTADOS, listarProductos } from '@/lib/micho/catalogo';
+import { detalleProducto, ESTADOS, listarProductos, rutaDeProducto } from '@/lib/micho/catalogo';
+import { CopiarRuta } from '@/components/copiar-ruta';
 
 export const dynamic = 'force-dynamic';
 
@@ -220,6 +222,8 @@ export default async function ProductoPage({
   const ganancia = gananciaObjetivo();
   const grupos = agrupar(p.archivos, marcasDe(slug));
   const seFabrican = grupos.flatMap(([, l]) => l).filter((a) => a.rol === 'Se fabrica').length;
+  // Full path on the PC: the browser only downloads the files, the Explorer opens them.
+  const rutaCarpeta = p.carpeta ? rutaDeProducto(p.carpeta) : null;
   const cajas = costeo?.lineas.filter((l) => l.tipo === 'Empaque').map((l) => l.insumo) ?? [];
 
   // The box: the product's size from what was written, its name or its models
@@ -545,8 +549,14 @@ export default async function ProductoPage({
         {p.truncado ? <p className="muted small">La carpeta tiene más archivos de los que se muestran.</p> : null}
         <span className="muted small">
           “Se fabrica”: el que mandas a la impresora o al láser (también el tapón u otras piezas). “Original”: de donde
-          salió. “Prueba”: versiones que ya no se usan. Los archivos viven en <code>{p.carpeta}</code>.
+          salió. “Prueba”: versiones que ya no se usan.
         </span>
+        {rutaCarpeta ? (
+          <div className="stack" style={{ gap: 4 }}>
+            <span className="muted small">Carpeta en la PC (pégala en el Explorador para abrir los archivos):</span>
+            <CopiarRuta ruta={rutaCarpeta} abrir={abrirCarpetaAction.bind(null, slug)} />
+          </div>
+        ) : null}
       </section>
 
       <section className="card stack" id="costo">
