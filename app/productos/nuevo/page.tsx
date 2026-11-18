@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { carpetasDeCategoria, CARPETA_ESTADO, ESTADOS, listarProductos } from '@/lib/micho/catalogo';
+import { buscarIdea } from '@/lib/micho/ideas';
 import { crearProductoAction } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,16 @@ const CATEGORIAS = [
   'Electrónica'
 ];
 
-type Previo = { error?: string; nombre?: string; estado?: string; tecnica?: string; categoria?: string; notas?: string };
+type Previo = {
+  error?: string;
+  nombre?: string;
+  estado?: string;
+  tecnica?: string;
+  categoria?: string;
+  notas?: string;
+  /** Id of the idea on /ideas this product starts from; it is closed once the product exists. */
+  idea?: string;
+};
 
 export default async function NuevoProductoPage({ searchParams }: { searchParams: Promise<Previo> }) {
   const previo = await searchParams;
@@ -29,6 +39,7 @@ export default async function NuevoProductoPage({ searchParams }: { searchParams
   const elegidas = (previo.tecnica ?? '').split(',').map((t) => t.trim()).filter(Boolean);
   const principal = elegidas[0] ?? '3D';
   const estado = (ESTADOS as readonly string[]).includes(previo.estado ?? '') ? previo.estado : 'Prototipo';
+  const idea = previo.idea ? buscarIdea(previo.idea) : null;
 
   return (
     <div className="stack sections">
@@ -43,8 +54,18 @@ export default async function NuevoProductoPage({ searchParams }: { searchParams
       </header>
 
       {previo.error ? <p className="card blocked small">No se creó: {previo.error}</p> : null}
+      {idea ? (
+        <p className="card small" style={{ margin: 0 }}>
+          Viene de la idea <strong>{idea.titulo}</strong>. Al crear el producto, la idea queda cerrada en{' '}
+          <code>_docs/IDEAS.md</code> con la carpeta del producto.{' '}
+          <Link href={`/ideas#idea-${idea.id}`} className="task-link">
+            Volver a la idea
+          </Link>
+        </p>
+      ) : null}
 
       <form action={crearProductoAction} className="card stack">
+        {idea ? <input type="hidden" name="idea" value={idea.id} /> : null}
         <label className="stack field">
           <span>Nombre</span>
           <input name="nombre" required defaultValue={previo.nombre ?? ''} placeholder="ej. Lámpara Luna 15 cm" />

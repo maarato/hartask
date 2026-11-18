@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { updateTask } from '@/lib/hartask/repositories/tasks';
 import { crearProducto, ESTADOS, type Estado } from '@/lib/micho/catalogo';
 import { asegurarFicha } from '@/lib/micho/fichas';
+import { ideaHechaProducto } from '@/lib/micho/ideas';
 
 function text(formData: FormData, field: string): string | null {
   const value = formData.get(field);
@@ -31,10 +32,15 @@ export async function crearProductoAction(formData: FormData): Promise<void> {
     notas: text(formData, 'notas')
   };
 
+  // The idea from /ideas this product comes from, if any.
+  const idea = text(formData, 'idea');
+
   let slug: string;
+  let carpeta: string | null = null;
   try {
     const { producto, notasSinLugar } = crearProducto(datos);
     slug = producto.slug!;
+    carpeta = producto.carpeta;
     const ficha = asegurarFicha(slug, producto.nombre);
     if (notasSinLugar) updateTask(ficha.id, { nextAction: datos.notas });
   } catch (e) {
@@ -44,9 +50,19 @@ export async function crearProductoAction(formData: FormData): Promise<void> {
       estado: datos.estado,
       tecnica: datos.tecnica,
       categoria: datos.categoria ?? '',
-      notas: datos.notas ?? ''
+      notas: datos.notas ?? '',
+      ...(idea ? { idea } : {})
     });
     redirect(`/productos/nuevo?${q}`);
+  }
+  if (idea && carpeta) {
+    // The product exists by now: an idea that changed meanwhile only stays open.
+    try {
+      ideaHechaProducto(idea, carpeta);
+    } catch {
+      // Nothing to undo; the idea can be closed by hand on /ideas.
+    }
+    revalidatePath('/ideas');
   }
   revalidatePath('/productos', 'layout');
   revalidatePath('/micho');
