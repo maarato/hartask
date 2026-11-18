@@ -9,7 +9,7 @@ import {
   type Idea,
   type SeccionIdeas
 } from '@/lib/micho/ideas';
-import { agregarIdeaAction, anotarIdeaAction, cerrarIdeaAction } from './actions';
+import { agregarIdeaAction, anotarIdeaAction, cerrarIdeaAction, editarIdeaAction } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,6 +57,22 @@ function recortar(s: string, n: number): string {
   return s.length > n ? `${s.slice(0, n).replace(/\s+\S*$/, '')}…` : s;
 }
 
+/**
+ * The card already shows the photos: their file paths in the text are noise
+ * on a phone. Folders and other files (zips, the library) stay.
+ */
+function sinRutasDeFotos(md: string): string {
+  return md
+    .replace(/`[^`\n]*\.(?:jpe?g|png|webp|gif)`/gi, '')
+    // What joined two paths ("`a.png` y `b.png`") is left alone before a dash.
+    .replace(/(^|—)[\s,]*(?:\by\b[\s,]*)?(?=—)/g, '$1')
+    .replace(/—[\s,]*—/g, '—')
+    .replace(/(?:\s*,)+\s*(?=—|$)/gm, ' ')
+    .replace(/^[\s,]*—?\s*/, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
 function urlArchivo(ruta: string): string {
   return `/api/micho/archivo?ruta=${encodeURIComponent(ruta)}`;
 }
@@ -67,14 +83,14 @@ function hrefPrototipo(i: Idea): string {
     nombre: i.titulo,
     estado: 'Prototipo',
     tecnica: categoriasDe(i).join(', '),
-    notas: recortar(texto(i.resto), 200),
+    notas: recortar(texto(i.imagenes.length ? sinRutasDeFotos(i.resto) : i.resto), 200),
     idea: i.id
   });
   return `/productos/nuevo?${q}`;
 }
 
 function IdeaCard({ i, nueva, volver }: { i: Idea; nueva: boolean; volver: string }) {
-  const cuerpo = [i.resto, i.detalle].filter(Boolean).join('\n\n');
+  const cuerpo = [i.imagenes.length ? sinRutasDeFotos(i.resto) : i.resto, i.detalle].filter(Boolean).join('\n\n');
   const fotos = i.imagenes.slice(0, MAX_FOTOS);
   return (
     <article
@@ -140,6 +156,24 @@ function IdeaCard({ i, nueva, volver }: { i: Idea; nueva: boolean; volver: strin
             {i.cerrada ? 'Reabrir' : 'Cerrar'}
           </button>
         </form>
+        <details className="idea-nota">
+          <summary className="muted small">Editar</summary>
+          <form action={editarIdeaAction} className="stack" style={{ gap: 8, marginTop: 6 }}>
+            <input type="hidden" name="id" value={i.id} />
+            <input type="hidden" name="volver" value={volver} />
+            <label className="stack field">
+              <span>Nombre</span>
+              <input name="titulo" required defaultValue={i.titulo} />
+            </label>
+            <label className="stack field">
+              <span>Técnica</span>
+              <input name="tecnica" list="tecnicas-idea" defaultValue={i.tecnica ?? ''} placeholder="3D, láser, fibra…" />
+            </label>
+            <button type="submit" className="mini" style={{ alignSelf: 'flex-start' }}>
+              Guardar
+            </button>
+          </form>
+        </details>
         <details className="idea-nota">
           <summary className="muted small">+ Nota</summary>
           <form action={anotarIdeaAction} className="row" style={{ margin: '6px 0 0' }}>

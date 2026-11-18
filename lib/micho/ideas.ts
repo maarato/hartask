@@ -53,7 +53,8 @@ const SECCION = /^##\s+(.+)$/;
 const GRUPO = /^\*\*([^*]+)\*\*(.*)$/;
 const FECHA = /\b(\d{4}-\d{2}-\d{2})\b/;
 /** A second part of the line short and plain enough to be the technique. */
-const TECNICA = /(^|[^a-z])(3d|l[áa]ser|fibra|termoform|vase|multicolor|electr[óo]nica|mdf|litofan|por definir)/i;
+const TECNICA =
+  /(^|[^a-z])(3d|l[áa]ser|fibra|termoform|vase|multicolor|electr[óo]nica|mdf|litofan|resina|madera|acr[íi]lico|vinil|yeso|por definir)/i;
 
 function rutaIdeas(): string {
   return join(projectRootPath(), '_docs', 'IDEAS.md');
@@ -188,9 +189,20 @@ type Crudo = {
   pistas: string[];
 };
 
+/**
+ * An item's text in its " — " parts: the title part, the technique when the
+ * second part reads as one (short, no code, names a technique), and the rest.
+ */
+function dividir(texto: string): { primera: string; tecnica: string | null; resto: string[] } {
+  const partes = texto.split(/\s+—\s+/);
+  const segunda = partes[1]?.trim();
+  const esTecnica = !!segunda && !segunda.includes('`') && segunda.length <= 60 && TECNICA.test(segunda);
+  return { primera: partes[0] ?? '', tecnica: esTecnica ? segunda : null, resto: partes.slice(esTecnica ? 2 : 1) };
+}
+
 function ideaDe(c: Crudo): Idea {
-  const partes = c.texto.split(/\s+—\s+/);
-  let primera = partes[0] ?? '';
+  const partes = dividir(c.texto);
+  let primera = partes.primera;
   let titulo: string;
   let subtitulo: string | null = null;
   const bold = /^\*\*([^*]+)\*\*(.*)$/.exec(primera.trim());
@@ -204,14 +216,8 @@ function ideaDe(c: Crudo): Idea {
     titulo = limpiar(primera);
   }
 
-  let desde = 1;
-  let tecnica: string | null = null;
-  const segunda = partes[1]?.trim();
-  if (segunda && !segunda.includes('`') && segunda.length <= 60 && TECNICA.test(segunda)) {
-    tecnica = limpiar(segunda);
-    desde = 2;
-  }
-  const resto = partes.slice(desde).join(' — ').trim();
+  const tecnica = partes.tecnica ? limpiar(partes.tecnica) : null;
+  const resto = partes.resto.join(' — ').trim();
   const detalle = c.detalle.join('\n').replace(/^\n+|\n+$/g, '');
   // Indentation is relative to the item: strip what all detail lines share.
   const sangria = Math.min(...c.detalle.filter((l) => l.trim()).map((l) => /^\s*/.exec(l)![0].length), 99);
@@ -350,8 +356,13 @@ export type NuevaIdea = { titulo: string; tecnica?: string | null; nota?: string
  * that section after the last dated one when it does not exist yet. Returns
  * the new idea's id.
  */
+/** A name: one field, without the marks that would turn it into bold or code. */
+function nombre(s: string | null | undefined): string {
+  return campo((s ?? '').replace(/[*`]/g, ''));
+}
+
 export function agregarIdea(d: NuevaIdea, hoy = hoyLocal()): string {
-  const titulo = campo(d.titulo);
+  const titulo = nombre(d.titulo);
   if (!titulo) throw new Error('Falta la idea');
   const tecnica = campo(d.tecnica) || 'por definir';
   const nota = campo(d.nota);
@@ -399,6 +410,27 @@ export function cerrarIdea(id: string, cerrada: boolean): string {
   const { lineas, eol } = leerLineas();
   const i = lineaDe(lineas, id);
   lineas[i] = lineas[i].replace(/^- \[( |x|X)\]/, cerrada ? '- [x]' : '- [ ]');
+  escribir(lineas, eol);
+  return idDe(lineas[i]);
+}
+
+/**
+ * Renames an idea and sets its technique; the rest of its line stays as it
+ * was. A bold title stays bold with its remark ("(en espera)"), and a date
+ * next to a plain title stays. An empty technique takes the part out.
+ */
+export function editarIdea(id: string, d: { titulo: string; tecnica?: string | null }): string {
+  const titulo = nombre(d.titulo);
+  if (!titulo) throw new Error('Falta el nombre');
+  const tecnica = campo(d.tecnica);
+  const { lineas, eol } = leerLineas();
+  const i = lineaDe(lineas, id);
+  const [, marca, texto] = ITEM.exec(lineas[i])!;
+  const { primera, resto } = dividir(texto);
+  const bold = /^\*\*([^*]+)\*\*(.*)$/.exec(primera.trim());
+  const fecha = /\(\s*\d{4}-\d{2}-\d{2}\s*\)/.exec(primera)?.[0];
+  const titular = bold ? `**${titulo}**${bold[2]}` : `${titulo}${fecha ? ` ${fecha}` : ''}`;
+  lineas[i] = `- [${marca}] ${[titular, ...(tecnica ? [tecnica] : []), ...resto].join(' — ')}`;
   escribir(lineas, eol);
   return idDe(lineas[i]);
 }

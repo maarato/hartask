@@ -8,6 +8,7 @@ import {
   anotarIdea,
   categoriasDe,
   cerrarIdea,
+  editarIdea,
   familiasDe,
   ideaHechaProducto,
   listarIdeas,
@@ -203,6 +204,28 @@ describe('ideas', () => {
     expect(leer()).toContain(
       '- [x] Platos para gato — el voronoi - se ve bien — **ya es producto**: `3 Prototipos/Mascotas/Platos para gato`'
     );
+  });
+
+  it('cambia nombre y técnica sin tocar la referencia ni las notas', () => {
+    // Plain title, technique kept, reference and note kept.
+    editarIdea(idea('Dock para Switch').id, { titulo: 'Dock **Mario**', tecnica: '3D multicolor' });
+    expect(leer()).toContain('- [ ] Dock Mario — 3D multicolor — `Dock Switch.jpg`');
+    expect(idea('Dock Mario').imagenes).toEqual(['4 Ideas/Referencias 3D/Gaming/Dock Switch.jpg']);
+
+    // Bold title keeps its remark; a closed idea stays closed; a technique can be added.
+    editarIdea(idea('Línea para eventos').id, { titulo: 'Eventos B2B', tecnica: 'Láser' });
+    expect(leer()).toContain('- [ ] **Eventos B2B** (en espera) — Láser — sin referencia — Una categoría con recompra:');
+    expect(idea('Eventos B2B').detalle).toContain('**Toppers**');
+    editarIdea(idea('Placas para mascotas').id, { titulo: 'Placas', tecnica: 'fibra' });
+    expect(leer()).toContain('- [x] Placas — fibra — `Referencias 3D/Placas mascotas.jpg`');
+
+    // A date beside a plain title stays; an empty technique takes the part out.
+    writeFileSync(ideasMd(), IDEAS.replace('Juguetes para gatos —', 'Juguetes para gatos (2026-11-01) — 3D —'), 'utf8');
+    editarIdea(idea('Juguetes para gatos').id, { titulo: 'Juguetes', tecnica: '' });
+    expect(leer()).toContain('- [ ] Juguetes (2026-11-01) — de la lista "Productos Chidos"');
+    expect(idea('Juguetes').fecha).toBe('2026-11-01');
+
+    expect(() => editarIdea(idea('Juguetes').id, { titulo: ' ** ' })).toThrow('Falta el nombre');
   });
 
   it('sugiere categorías de producto desde la técnica y el nombre', () => {

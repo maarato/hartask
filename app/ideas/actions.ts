@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { agregarIdea, anotarIdea, cerrarIdea } from '@/lib/micho/ideas';
+import { agregarIdea, anotarIdea, cerrarIdea, editarIdea } from '@/lib/micho/ideas';
 
 function text(formData: FormData, field: string): string | null {
   const value = formData.get(field);
@@ -48,6 +48,19 @@ export async function cerrarIdeaAction(formData: FormData): Promise<void> {
     volver(formData, { error: mensaje(e) });
   }
   revalidatePath('/ideas');
+}
+
+/** New name and technique; the reference and notes on the line stay. */
+export async function editarIdeaAction(formData: FormData): Promise<void> {
+  const id = text(formData, 'id');
+  if (!id) return;
+  let nuevo: string;
+  try {
+    nuevo = editarIdea(id, { titulo: text(formData, 'titulo') ?? '', tecnica: text(formData, 'tecnica') });
+  } catch (e) {
+    volver(formData, { error: mensaje(e) });
+  }
+  volver(formData, { nueva: nuevo });
 }
 
 export async function anotarIdeaAction(formData: FormData): Promise<void> {
