@@ -32,8 +32,11 @@ function text(formData: FormData, field: string): string | null {
   return trimmed.length ? trimmed : null;
 }
 
+/** An empty field is null, not 0: "Material…" left unpicked must not point at supply 0. */
 function entero(formData: FormData, field: string): number | null {
-  const n = Number(text(formData, field));
+  const t = text(formData, field);
+  if (t === null) return null;
+  const n = Number(t);
   return Number.isInteger(n) ? n : null;
 }
 
