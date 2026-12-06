@@ -580,3 +580,24 @@ section[id], article[id] { scroll-margin-top:16px; }
 .boton-link:hover { background:#22325a; }
 .nueva-idea > summary { list-style:none; }
 .nueva-idea > summary::-webkit-details-marker { display:none; }
+
+/* Colores de filamento: las formas de imprimir un producto y "Qué imprimo". */
+.muestra-cualquiera { background:conic-gradient(#d1312f, #f5c518, #2e9d4f, #1f5fd1, #7b3fbf, #d1312f); }
+.colores-forma { display:inline-flex; flex-wrap:wrap; gap:4px 12px; align-items:center; }
+.color-falta { color:#f0c274; border:1px dashed #c98a2b; border-radius:7px; padding:1px 6px; }
+.badge.falta { border-color:#c98a2b; color:#f0c274; }
+.badge.de-maquina { border-color:#2f9e6b; color:#82dcb2; }
+.forma-form { margin:0; align-items:flex-end; }
+.forma-form .forma-color { flex:0 1 118px; min-width:0; }
+.forma-form select { flex:1 1 200px; }
+.forma-form .forma-nota { flex:1 1 160px; }
+.chip-color { display:inline-flex; align-items:center; gap:6px; cursor:pointer; padding:5px 10px; }
+.chip-color input { margin:0; padding:0; width:15px; height:15px; flex:0 0 auto; accent-color:#3d6be0; }
+.chip-color:has(input:checked) { border-color:#3d6be0; background:#1b2740; color:#dbe6ff; }
+.maquina-chip { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:6px 10px; }
+.maquina-chip .muestra { width:12px; height:12px; }
+.resultado { display:grid; grid-template-columns:64px minmax(0,1fr); gap:12px; padding:10px 12px; align-items:start; }
+.resultado-foto { width:64px; aspect-ratio:1; object-fit:cover; border-radius:8px; background:#0e1216; display:flex; align-items:center; justify-content:center; }
+.resultado.casi { border-color:#c98a2b; box-shadow:inset 3px 0 0 #c98a2b; }
+.resultado .forma-linea { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; }
+.casi-titulo { color:#f0c274; }

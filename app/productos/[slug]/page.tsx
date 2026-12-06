@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Color, ListaColores } from '@/components/color';
+import { Color, ColoresForma, ListaColores } from '@/components/color';
 import { notFound } from 'next/navigation';
 import { CostoBadge, urlArchivo } from '@/components/producto-card';
 import { AbrirGaleria, GaleriaFotos } from '@/components/galeria-fotos';
@@ -35,7 +35,16 @@ import {
   pesoPaquete,
   type Pieza
 } from '@/lib/micho/medidas';
-import { agrupar, marcasDe, ROLES, seVeEn3D } from '@/lib/micho/modelos';
+import { agrupar, claveArchivo, marcasDe, ROLES, seVeEn3D } from '@/lib/micho/modelos';
+import {
+  type Forma,
+  filamentosDe3mf,
+  formasDe,
+  impresoraCorta,
+  nombreFilamento,
+  sugerenciasDe
+} from '@/lib/micho/filamentos';
+import { CUALQUIERA, NOMBRES_COLOR } from '@/lib/micho/colores';
 import { type ClavePublicacion, PUBLICACIONES, publicacionesDe } from '@/lib/micho/publicaciones';
 import {
   canalCompleto,
@@ -55,6 +64,7 @@ import { disponiblesSet, movimientos, stockPorProducto } from '@/lib/micho/stock
 import { fabricarAction, salidaProductoAction, venderSetAction } from '../../stock/actions';
 import {
   abrirCarpetaAction,
+  guardarColoresAction,
   agregarHallazgoAction,
   agregarInsumoProductoAction,
   ponerPiezaAction,
@@ -128,6 +138,7 @@ function menosReal(negocio: number | null, real: number | null): boolean {
 const SECCIONES: [string, string][] = [
   ['tareas', 'Tareas'],
   ['modelos', 'Modelos'],
+  ['filamentos', 'Colores'],
   ['costo', 'Lo que lleva'],
   ['precio', 'Envío y precio'],
   ['stock', 'Stock'],
@@ -177,6 +188,65 @@ function VarianteChips({
 }
 
 /** Where a validated product is already for sale: one check per place, each its own form. */
+/**
+ * The colours of one way of printing the product, one field per filament, its
+ * 3mf and a note. Editing shows one empty field more than it has, so a colour
+ * can be added without another form.
+ */
+function FormaForm({
+  slug,
+  forma,
+  colores = forma?.colores ?? [],
+  archivo = forma?.archivo ?? null,
+  archivos3mf,
+  boton
+}: {
+  slug: string;
+  forma?: Forma;
+  colores?: string[];
+  archivo?: string | null;
+  archivos3mf: string[];
+  boton: string;
+}) {
+  const campos = Math.min(8, Math.max(3, colores.length + 1));
+  return (
+    <form action={guardarColoresAction} className="row forma-form">
+      <input type="hidden" name="slug" value={slug} />
+      {forma ? <input type="hidden" name="id" value={forma.id} /> : null}
+      {Array.from({ length: campos }, (_, i) => (
+        <input
+          key={i}
+          name="color"
+          list="colores-forma"
+          defaultValue={colores[i] ?? ''}
+          placeholder={`Color ${i + 1}`}
+          aria-label={`Color ${i + 1}`}
+          className="forma-color"
+        />
+      ))}
+      {archivos3mf.length ? (
+        <select name="archivo" defaultValue={archivo ?? ''} aria-label="3mf">
+          <option value="">Sin 3mf</option>
+          {archivos3mf.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      <input name="nota" defaultValue={forma?.nota ?? ''} placeholder="Nota (variante, con AMS…)" aria-label="Nota" className="forma-nota" />
+      <button type="submit" className="mini">
+        {boton}
+      </button>
+      {forma ? (
+        <button type="submit" name="quitar" value="1" className="mini">
+          Quitar
+        </button>
+      ) : null}
+    </form>
+  );
+}
+
 function Publicaciones({ slug, hechas }: { slug: string; hechas: Map<ClavePublicacion, string> }) {
   return (
     <section className="card publicaciones" id="publicado" aria-label="Dónde está publicado">
@@ -254,7 +324,16 @@ export default async function ProductoPage({
   const paquete = paqueteDe(slug);
   const peso = pesoPaquete(slug);
   const ganancia = gananciaObjetivo();
-  const grupos = agrupar(p.archivos, marcasDe(slug));
+  const marcas = marcasDe(slug);
+  const grupos = agrupar(p.archivos, marcas);
+  // Filament colours: the ways of printing it, and what its 3mf say when they are not linked yet.
+  const formas = formasDe(slug);
+  const sugerencias = sugerenciasDe(p.archivos, marcas, formas);
+  const archivos3mf = grupos
+    .flatMap(([, l]) => l)
+    .filter((a) => a.ext.toLowerCase() === '.3mf')
+    .map((a) => a.clave);
+  const porClave = new Map(p.archivos.map((a) => [claveArchivo(a), a]));
   const seFabrican = grupos.flatMap(([, l]) => l).filter((a) => a.rol === 'Se fabrica').length;
   // Full path on the PC: the browser only downloads the files, the Explorer opens them.
   const rutaCarpeta = p.carpeta ? rutaDeProducto(p.carpeta) : null;
@@ -593,6 +672,103 @@ export default async function ProductoPage({
             <CopiarRuta ruta={rutaCarpeta} abrir={abrirCarpetaAction.bind(null, slug)} />
           </div>
         ) : null}
+      </section>
+
+      <section className="card stack" id="filamentos">
+        <datalist id="colores-forma">
+          {[CUALQUIERA, ...NOMBRES_COLOR].map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+        <header className="section-head">
+          <h2>Colores de filamento</h2>
+          {formas.length ? (
+            <span className="muted small">{formas.length === 1 ? '1 forma de imprimirlo' : `${formas.length} formas de imprimirlo`}</span>
+          ) : null}
+          <Link href="/colores" className="task-link small">
+            Qué imprimo con lo cargado →
+          </Link>
+        </header>
+        {formas.length ? (
+          <ul className="sin-vinetas stack" style={{ gap: 6 }}>
+            {formas.map((f) => {
+              const a = f.archivo ? porClave.get(f.archivo) : undefined;
+              const info = a ? filamentosDe3mf(a) : null;
+              return (
+                <li key={f.id} className="archivo">
+                  <div className="row" style={{ margin: 0, gap: 8 }}>
+                    <ColoresForma colores={f.colores} />
+                    <span className="muted small">{f.colores.length === 1 ? '1 color' : `${f.colores.length} colores`}</span>
+                  </div>
+                  {f.archivo ? (
+                    a ? (
+                      <span className="small">
+                        <a href={urlArchivo(a.ruta)} className="task-link archivo-nombre">
+                          {f.archivo}
+                        </a>
+                        {impresoraCorta(info?.impresora) ? <span className="muted"> · para {impresoraCorta(info?.impresora)}</span> : null}
+                      </span>
+                    ) : (
+                      <span className="small muted">{f.archivo} (ya no está en la carpeta)</span>
+                    )
+                  ) : null}
+                  {f.nota ? <span className="small">{f.nota}</span> : null}
+                  <details className="mini-details">
+                    <summary className="small muted">Editar</summary>
+                    <FormaForm slug={slug} forma={f} archivos3mf={archivos3mf} boton="Guardar" />
+                  </details>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="muted small" style={{ margin: 0 }}>
+            Todavía no dice con qué colores se imprime, así que no sale en “Qué imprimo”.
+          </p>
+        )}
+        {sugerencias.length ? (
+          <div className="stack" style={{ gap: 6 }}>
+            <h3 className="calc-sub">Lo que dicen sus 3mf</h3>
+            <ul className="sin-vinetas stack" style={{ gap: 6 }}>
+              {sugerencias.map((s) => (
+                <li key={s.archivos[0].clave} className="archivo">
+                  <span className="colores-forma">
+                    {s.filamentos.map((f) => (
+                      <span key={f.n} title={[f.hex, f.perfil].filter(Boolean).join(' · ')}>
+                        <Color nombre={nombreFilamento(f) ?? '?'} css={f.hex} />
+                        {f.manual ? <span className="muted small"> (a mano)</span> : null}
+                      </span>
+                    ))}
+                  </span>
+                  <span className="small muted archivo-nombre">
+                    {s.archivos[0].clave}
+                    {s.archivos.length > 1 ? ` y ${s.archivos.length - 1} más con los mismos colores` : ''}
+                    {impresoraCorta(s.archivos[0].impresora) ? ` · para ${impresoraCorta(s.archivos[0].impresora)}` : ''}
+                  </span>
+                  <FormaForm
+                    slug={slug}
+                    colores={s.colores}
+                    archivo={s.archivos[0].clave}
+                    archivos3mf={archivos3mf}
+                    boton="Usar estos colores"
+                  />
+                </li>
+              ))}
+            </ul>
+            <span className="muted small">
+              El nombre sale del color del filamento en el slicer: corrígelo antes de usarlo si no es el de verdad (un
+              3mf de un solo color a veces trae el blanco de siempre).
+            </span>
+          </div>
+        ) : null}
+        <details>
+          <summary className="small">Agregar colores a mano</summary>
+          <FormaForm slug={slug} archivos3mf={archivos3mf} boton="Agregar" />
+        </details>
+        <span className="muted small">
+          Cada renglón es una forma de imprimirlo, con los colores que lleva juntos. Si se vende en varios colores, uno
+          por color. “Cualquiera” = un color que puede ser el que sea.
+        </span>
       </section>
 
       <section className="card stack" id="costo">

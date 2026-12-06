@@ -134,7 +134,14 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
       </section>
 
       <section className="card stack">
-        <h2>{m.ranuras > 1 ? `Consumibles cargados (${m.ranuras})` : 'Consumible cargado'}</h2>
+        <header className="section-head">
+          <h2>{m.ranuras > 1 ? `Consumibles cargados (${m.ranuras})` : 'Consumible cargado'}</h2>
+          {m.tipo === 'Impresora 3D' ? (
+            <Link href={`/colores?maquina=${m.slug}`} className="task-link small">
+              Qué imprimo con estos colores →
+            </Link>
+          ) : null}
+        </header>
         <div className="stack" style={{ gap: 8 }}>
           {consumibles.map((c) => (
             <form key={c.ranura} action={consumibleAction} className="row ranura-form" style={{ margin: 0 }}>

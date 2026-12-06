@@ -1,12 +1,18 @@
-import { colorCss, NOMBRES_COLOR } from '@/lib/micho/colores';
+import { colorCss, esCualquiera, mismoNombre, NOMBRES_COLOR } from '@/lib/micho/colores';
 
-/** Colour name with its swatch. Unknown names show the name alone. */
-export function Color({ nombre }: { nombre: string | null | undefined }) {
+/**
+ * Colour name with its swatch. Unknown names show the name alone; `css` gives
+ * the exact shade (a filament's hex) when the name is only its nearest one.
+ */
+export function Color({ nombre, css: exacto }: { nombre: string | null | undefined; css?: string | null }) {
   if (!nombre) return <span className="muted">—</span>;
-  const css = colorCss(nombre);
+  const cualquiera = esCualquiera(nombre);
+  const css = exacto ?? colorCss(nombre);
   return (
     <span className="color">
-      {css ? (
+      {cualquiera ? (
+        <span className="muestra muestra-cualquiera" aria-hidden />
+      ) : css ? (
         <span
           className={`muestra${css === 'transparent' ? ' muestra-transparente' : ''}`}
           style={css === 'transparent' ? undefined : { background: css }}
@@ -14,6 +20,36 @@ export function Color({ nombre }: { nombre: string | null | undefined }) {
         />
       ) : null}
       {nombre}
+    </span>
+  );
+}
+
+/**
+ * The colours one way of printing a product takes, side by side; the ones not
+ * loaded (`faltan`) marked in yellow, and what a "Cualquiera" can be (`libres`).
+ */
+export function ColoresForma({
+  colores,
+  faltan = [],
+  libres
+}: {
+  colores: string[];
+  faltan?: string[];
+  libres?: string[];
+}) {
+  const falta = (c: string) => faltan.some((f) => f === c || (!esCualquiera(c) && mismoNombre(f, c)));
+  const comodinFalta = faltan.includes('Otro color');
+  return (
+    <span className="colores-forma">
+      {colores.map((c, i) => {
+        const marcado = esCualquiera(c) ? comodinFalta : falta(c);
+        return (
+          <span key={`${c}-${i}`} className={marcado ? 'color-falta' : undefined} title={marcado ? 'No está cargado' : undefined}>
+            <Color nombre={c} />
+            {esCualquiera(c) && libres?.length && !comodinFalta ? <span className="muted small"> ({libres.join(', ')})</span> : null}
+          </span>
+        );
+      })}
     </span>
   );
 }

@@ -261,7 +261,10 @@ function recorrer(base: string, dir: string, nivel: number, out: Archivo[]): boo
   } catch {
     return false;
   }
-  entradas.sort((a, b) => a.name.localeCompare(b.name));
+  // Production first and old files last, so a folder full of generator files
+  // or old tests hits MAX_ARCHIVOS on those and never on the 3mf that gets made.
+  const peso = (nombre: string) => (/^producci[oó]n$/i.test(nombre) ? 0 : /^old files$/i.test(nombre) ? 2 : 1);
+  entradas.sort((a, b) => peso(a.name) - peso(b.name) || a.name.localeCompare(b.name));
   for (const e of entradas) {
     if (out.length >= MAX_ARCHIVOS) return true;
     const abs = join(dir, e.name);

@@ -456,3 +456,30 @@ CREATE TABLE IF NOT EXISTS micho_producto_publicaciones (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (slug, canal)
 );
+
+-- Micho Store: los colores de filamento con que se imprime cada producto. Cada fila
+-- es una forma de imprimirlo: los colores que necesita juntos (JSON, en el orden de
+-- los filamentos), sacados de uno de sus 3mf (archivo = su ruta dentro de la carpeta
+-- del producto) o escritos a mano (archivo NULL). "Cualquiera" = un color que puede
+-- ser cualquiera. De aquí sale la búsqueda de qué se puede imprimir con lo cargado.
+CREATE TABLE IF NOT EXISTS micho_producto_colores (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL,
+  colores TEXT NOT NULL,
+  archivo TEXT,
+  nota TEXT,
+  orden INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_micho_producto_colores_slug ON micho_producto_colores(slug);
+
+-- Impresora y filamentos (color, tipo, cuáles usa) de cada 3mf, para no abrir el
+-- archivo en cada visita. Valen mientras tenga el mismo tamaño y fecha; datos NULL
+-- = no se pudo leer como 3mf.
+CREATE TABLE IF NOT EXISTS micho_3mf_filamentos (
+  ruta TEXT PRIMARY KEY,
+  bytes INTEGER NOT NULL,
+  mtime_ms REAL NOT NULL,
+  datos TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

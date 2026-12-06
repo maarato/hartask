@@ -9,6 +9,7 @@ import { isTaskStatus } from '@/lib/hartask/types';
 import { detalleProducto, listarProductos, rutaDeProducto } from '@/lib/micho/catalogo';
 import { agregarLinea, borrarLinea } from '@/lib/micho/costos';
 import { asegurarFicha, CATEGORIA } from '@/lib/micho/fichas';
+import { actualizarForma, agregarForma, borrarForma } from '@/lib/micho/filamentos';
 import { fijarHolguraCaja, guardarMedidasEscritas, usarCaja } from '@/lib/micho/medidas';
 import { claveArchivo, marcarArchivo } from '@/lib/micho/modelos';
 import { fijarEnvio, fijarPrecio, guardarPaquete } from '@/lib/micho/precios';
@@ -183,6 +184,28 @@ export async function marcarArchivoAction(formData: FormData): Promise<void> {
   if (!slug || !archivo || !p?.archivos.some((a) => claveArchivo(a) === archivo)) return;
   marcarArchivo(slug, archivo, { rol: text(formData, 'rol'), nota: text(formData, 'nota') });
   refrescar();
+}
+
+/**
+ * One way of printing the product: its colours (the `color` fields, in order),
+ * the 3mf it comes from and a note. With `id` it changes that one, and with
+ * `quitar` it removes it; without, it adds one (also "Usar estos colores" of a
+ * 3mf's suggestion).
+ */
+export async function guardarColoresAction(formData: FormData): Promise<void> {
+  const slug = text(formData, 'slug');
+  const p = slug ? detalleProducto(slug) : null;
+  if (!slug || !p) return;
+  const colores = formData.getAll('color').map((v) => (typeof v === 'string' ? v : ''));
+  const pedido = text(formData, 'archivo');
+  const archivo = pedido && p.archivos.some((a) => claveArchivo(a) === pedido) ? pedido : null;
+  const nota = text(formData, 'nota');
+  const id = Number(text(formData, 'id'));
+  if (id && text(formData, 'quitar') === '1') borrarForma(slug, id);
+  else if (id) actualizarForma(slug, id, { colores, archivo, nota });
+  else agregarForma(slug, { colores, archivo, nota });
+  refrescar();
+  revalidatePath('/colores');
 }
 
 /** Checks or unchecks one place the product is published in (ML, Tienda, Cults3D). */
