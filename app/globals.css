@@ -601,3 +601,32 @@ section[id], article[id] { scroll-margin-top:16px; }
 .resultado.casi { border-color:#c98a2b; box-shadow:inset 3px 0 0 #c98a2b; }
 .resultado .forma-linea { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; }
 .casi-titulo { color:#f0c274; }
+
+/* Filamento: lo que le queda a cada carrete, en la máquina y en la repisa. */
+.gramos { display:inline-flex; align-items:center; gap:6px; margin-left:auto; flex:0 0 auto; white-space:nowrap; }
+.gramos-barra { width:64px; height:8px; border-radius:999px; background:#1e242c; border:1px solid #2c333d; overflow:hidden; }
+.gramos-barra > span { display:block; height:100%; background:#2f9e6b; }
+.gramos-num { font-size:12px; color:#c3cad4; font-variant-numeric:tabular-nums; }
+.gramos[data-estado="poco"] .gramos-barra > span { background:#c98a2b; }
+.gramos[data-estado="poco"] .gramos-num { color:#f0c274; }
+.gramos[data-estado="vacio"] .gramos-barra { border-color:#c0453d; }
+.gramos[data-estado="vacio"] .gramos-num { color:#f2938c; }
+.ranuras .ranura-que { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.ranura-carrete { gap:6px; padding-bottom:10px; border-bottom:1px solid #1e242c; }
+.ranura-carrete:last-child { border-bottom:0; padding-bottom:0; }
+.ranura-linea { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.ranura-linea .ranura-actual { flex:1 1 110px; }
+.gasto-form { margin:0; flex-wrap:nowrap; }
+.gasto-form .g-input { flex:0 0 72px; width:72px; }
+.gasto-form input[name="que"] { flex:1 1 120px; }
+.gasto-form button { flex:0 0 auto; }
+.ranura-mas summary { padding:2px 0; cursor:pointer; }
+.ranura-mas .campo-num input { flex:0 0 64px !important; width:64px; }
+.hecho-form { margin:0; gap:6px; }
+.hecho-form .g-ranura { display:inline-flex; align-items:center; gap:4px; }
+.hecho-form .g-ranura input { flex:0 0 56px; width:56px; padding:4px 7px; font-size:12px; }
+.hecho-form select { flex:0 1 140px; padding:4px 7px; font-size:12px; }
+.repisa-fila { flex-wrap:wrap; }
+.repisa-fila .ranura-que { flex:1 1 160px; min-width:0; }
+.repisa-fila .gramos { margin-left:0; }
+.repisa { list-style:none; padding:0; margin:0; gap:8px; }

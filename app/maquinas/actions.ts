@@ -19,11 +19,23 @@ import {
   esEstadoCola,
   esEstadoMaquina,
   guardarDetalles,
+  listarMaquinas,
   moverTrabajo,
   obtenerMaquina,
+  obtenerTrabajo,
   reordenar
 } from '@/lib/micho/maquinas';
-import { fabricar } from '@/lib/micho/stock';
+import {
+  anotarQuedan,
+  cargarCarrete,
+  ErrorCarrete,
+  fijarGramos,
+  nuevoEnRanura,
+  quitarDeRanura,
+  registrarImpresion,
+  terminarCarrete
+} from '@/lib/micho/carretes';
+import { VarianteFaltante } from '@/lib/micho/stock';
 
 function text(formData: FormData, field: string): string | null {
   const value = formData.get(field);
@@ -160,9 +172,24 @@ export async function encolarAction(formData: FormData): Promise<void> {
   refrescar();
 }
 
+/** Grams as typed ("120", "120.5", "120,5"); blank is null. */
+function gramos(formData: FormData, field: string): number | null {
+  const t = text(formData, field);
+  if (t === null) return null;
+  const n = Number(t.replace(',', '.'));
+  return Number.isFinite(n) ? n : NaN;
+}
+
+/** Back to the machine's filament section, saying what could not be done. */
+function avisoFilamento(slug: string, mensaje: string): never {
+  redirect(`/maquinas/${slug}?aviso_filamento=${encodeURIComponent(mensaje)}#filamento`);
+}
+
 /**
- * Moves a job. Finishing a product job can also register the pieces in stock
- * (and take its materials), which is the point of tying the queue to products.
+ * Moves a job. Finishing one takes the grams typed for each slot from its
+ * spool (`gramos_<ranura>`), and a product job can also register the pieces
+ * in stock (and take its materials), which is the point of tying the queue to
+ * products.
  */
 export async function trabajoAction(formData: FormData): Promise<void> {
   const id = entero(formData, 'id');
@@ -172,14 +199,112 @@ export async function trabajoAction(formData: FormData): Promise<void> {
     borrarTrabajo(id);
   } else if (estado === 'subir' || estado === 'bajar') {
     reordenar(id, estado === 'subir' ? -1 : 1);
-  } else if (esEstadoCola(estado)) {
-    const t = moverTrabajo(id, estado);
-    if (t && estado === 'Hecho' && t.producto_slug && formData.get('a_stock') === '1') {
-      fabricar(t.producto_slug, text(formData, 'variante'), t.piezas, true, 'desde la cola');
+  } else if (estado === 'Hecho') {
+    const t = obtenerTrabajo(id);
+    if (!t) return;
+    const gastos = [...formData.keys()]
+      .filter((k) => k.startsWith('gramos_'))
+      .map((k) => ({ ranura: Number(k.slice(7)), gramos: gramos(formData, k) ?? 0 }))
+      .filter((g) => g.gramos !== 0);
+    const conStock = Boolean(t.producto_slug) && formData.get('a_stock') === '1';
+    try {
+      registrarImpresion(t.maquina_id, {
+        gastos,
+        trabajoId: t.id,
+        aStock: conStock,
+        variante: text(formData, 'variante')
+      });
+    } catch (e) {
+      if (!(e instanceof ErrorCarrete) && !(e instanceof VarianteFaltante)) throw e;
+      const m = listarMaquinas().find((x) => x.id === t.maquina_id);
+      if (m) avisoFilamento(m.slug, e.message);
+      throw e;
     }
+  } else if (esEstadoCola(estado)) {
+    moverTrabajo(id, estado);
   }
   refrescar();
   revalidatePath('/productos/[slug]', 'page');
+}
+
+/**
+ * A slot's spool, from the machine page: what a print spent, what is left,
+ * loading a new one or one from the shelf, taking it out, or "se acabó".
+ */
+export async function filamentoAction(formData: FormData): Promise<void> {
+  const m = maquina(formData);
+  const ranura = entero(formData, 'ranura');
+  if (!ranura || ranura < 1 || ranura > m.ranuras) return;
+  const accion = text(formData, 'accion');
+  try {
+    if (accion === 'gasto') {
+      const g = gramos(formData, 'gramos');
+      if (g === null) return;
+      // "Qué imprimió" is free text with the products as suggestions: one picked
+      // from the list is booked as that product, anything else as a note.
+      const que = text(formData, 'que');
+      const producto = que
+        ? listarProductos().find((p) => p.slug && p.nombre.toLowerCase() === que.toLowerCase())
+        : undefined;
+      registrarImpresion(m.id, {
+        gastos: [{ ranura, gramos: g }],
+        productoSlug: producto?.slug ?? null,
+        descripcion: producto ? null : que,
+        terminarTrabajo: false
+      });
+    } else if (accion === 'quedan') {
+      const g = gramos(formData, 'gramos');
+      if (g === null) return;
+      anotarQuedan(m.id, ranura, g);
+    } else if (accion === 'nuevo') {
+      const g = gramos(formData, 'gramos');
+      const insumoId = entero(formData, 'insumo_id');
+      const color = text(formData, 'color');
+      if (g === null) {
+        // Without grams it is loaded as before, not counted: what was there goes to the shelf.
+        if (!insumoId && !color) return;
+        quitarDeRanura(m.id, ranura);
+        cargarConsumible(m.id, ranura, { insumoId, color, nota: text(formData, 'nota') });
+      } else {
+        nuevoEnRanura(m.id, ranura, {
+          insumoId,
+          color,
+          gramos: g,
+          gramosInicial: gramos(formData, 'gramos_inicial'),
+          nota: text(formData, 'nota')
+        });
+      }
+    } else if (accion === 'repisa') {
+      const carrete = entero(formData, 'carrete_id');
+      if (!carrete) return;
+      cargarCarrete(m.id, ranura, carrete);
+    } else if (accion === 'quitar' || accion === 'se_acabo') {
+      quitarDeRanura(m.id, ranura, accion === 'se_acabo');
+    }
+  } catch (e) {
+    if (e instanceof ErrorCarrete) avisoFilamento(m.slug, e.message);
+    throw e;
+  }
+  refrescar();
+}
+
+/** A spool on the shelf: weighed again, or run out. */
+export async function carreteRepisaAction(formData: FormData): Promise<void> {
+  const id = entero(formData, 'carrete_id');
+  if (!id) return;
+  const accion = text(formData, 'accion');
+  try {
+    if (accion === 'se_acabo') terminarCarrete(id);
+    else if (accion === 'quedan') {
+      const g = gramos(formData, 'gramos');
+      if (g === null) return;
+      fijarGramos(id, g);
+    }
+  } catch (e) {
+    if (e instanceof ErrorCarrete) redirect(`/maquinas?aviso_filamento=${encodeURIComponent(e.message)}#repisa`);
+    throw e;
+  }
+  refrescar();
 }
 
 export async function guardarInfoMaquinaAction(formData: FormData): Promise<void> {

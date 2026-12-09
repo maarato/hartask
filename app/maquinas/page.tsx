@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import { Gramos } from '@/components/carrete';
 import { Color } from '@/components/color';
+import { listarCarretes } from '@/lib/micho/carretes';
 import { listarProductos } from '@/lib/micho/catalogo';
 import { resumenFichas } from '@/lib/micho/fichas';
 import {
@@ -11,7 +13,7 @@ import {
   nombreTrabajo,
   TIPOS_MAQUINA
 } from '@/lib/micho/maquinas';
-import { crearMaquinaAction } from './actions';
+import { carreteRepisaAction, crearMaquinaAction } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,8 +42,13 @@ function anclaDe(tipo: string): string {
     .replace(/[^a-z0-9]+/g, '-');
 }
 
-export default async function MaquinasPage({ searchParams }: { searchParams: Promise<{ estado?: string }> }) {
-  const { estado } = await searchParams;
+export default async function MaquinasPage({
+  searchParams
+}: {
+  searchParams: Promise<{ estado?: string; aviso_filamento?: string }>;
+}) {
+  const { estado, aviso_filamento } = await searchParams;
+  const repisa = listarCarretes('repisa');
   const maquinas = listarMaquinas();
   const visibles = estado ? maquinas.filter((m) => m.estado === estado) : maquinas;
   const colas = colasAbiertas();
@@ -122,13 +129,16 @@ export default async function MaquinasPage({ searchParams }: { searchParams: Pro
                       <li key={c.ranura}>
                         {m.ranuras > 1 ? <span className="muted small ranura-num">{c.ranura}</span> : null}
                         {c.insumo || c.color ? (
-                          <span className="small">
+                          <span className="small ranura-que">
                             {c.insumo ? `${c.insumo} ` : ''}
                             {c.color ? <Color nombre={c.color} /> : null}
                           </span>
                         ) : (
                           <span className="muted small">vacía</span>
                         )}
+                        {c.carrete_id && c.gramos !== null ? (
+                          <Gramos gramos={c.gramos} inicial={c.gramos_inicial ?? c.gramos} />
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -151,6 +161,42 @@ export default async function MaquinasPage({ searchParams }: { searchParams: Pro
         </section>
       ))}
       {!grupos.length && maquinas.length ? <p className="muted">Ninguna máquina en ese estado.</p> : null}
+
+      {repisa.length || aviso_filamento ? (
+        <section className="card stack" id="repisa">
+          <header className="section-head">
+            <h2>Carretes en la repisa</h2>
+            <span className="muted small">los que se quitaron con filamento; se cargan desde cada máquina</span>
+          </header>
+          {aviso_filamento ? <p className="notice small">{aviso_filamento}</p> : null}
+          <ul className="repisa stack">
+            {repisa.map((c) => (
+              <li key={c.id} className="row repisa-fila" style={{ margin: 0 }}>
+                <span className="ranura-que">
+                  {c.color ? <Color nombre={c.color} /> : null} {c.insumo ? <strong>{c.insumo}</strong> : null}
+                  {c.nota ? <span className="muted small"> · {c.nota}</span> : null}
+                </span>
+                <Gramos gramos={c.gramos} inicial={c.gramos_inicial} />
+                <form action={carreteRepisaAction} className="row mini-form">
+                  <input type="hidden" name="carrete_id" value={c.id} />
+                  <input type="hidden" name="accion" value="quedan" />
+                  <input name="gramos" inputMode="decimal" placeholder="g" aria-label="Gramos que quedan" required />
+                  <button type="submit" className="mini">
+                    Quedan
+                  </button>
+                </form>
+                <form action={carreteRepisaAction}>
+                  <input type="hidden" name="carrete_id" value={c.id} />
+                  <input type="hidden" name="accion" value="se_acabo" />
+                  <button type="submit" className="mini">
+                    Se acabó
+                  </button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="card stack">
         <h2>Nueva máquina</h2>

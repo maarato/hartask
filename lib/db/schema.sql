@@ -330,6 +330,39 @@ CREATE TABLE IF NOT EXISTS micho_cola (
 );
 CREATE INDEX IF NOT EXISTS idx_micho_cola_maquina ON micho_cola(maquina_id, estado);
 
+-- Carretes de filamento con lo que les queda, en gramos. Dónde está cada uno
+-- lo dice la ranura que lo apunta (micho_maquina_consumibles.carrete_id): uno
+-- vivo sin ranura está guardado en la repisa; terminado_at = se acabó.
+CREATE TABLE IF NOT EXISTS micho_carretes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  insumo_id INTEGER REFERENCES micho_insumos(id),
+  color TEXT,
+  gramos REAL NOT NULL,
+  gramos_inicial REAL NOT NULL,
+  nota TEXT,
+  terminado_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Lo que le pasó a cada carrete: alta, carga, descarga, impresión (gramos
+-- gastados), ajuste (lo pesaste) o se acabó. delta en gramos.
+CREATE TABLE IF NOT EXISTS micho_carrete_movs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  carrete_id INTEGER NOT NULL REFERENCES micho_carretes(id) ON DELETE CASCADE,
+  maquina_id INTEGER REFERENCES micho_maquinas(id) ON DELETE SET NULL,
+  ranura INTEGER,
+  delta REAL NOT NULL DEFAULT 0,
+  motivo TEXT NOT NULL,
+  trabajo_id INTEGER REFERENCES micho_cola(id) ON DELETE SET NULL,
+  producto_slug TEXT,
+  piezas INTEGER,
+  descripcion TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_micho_carrete_movs_maquina ON micho_carrete_movs(maquina_id, id);
+CREATE INDEX IF NOT EXISTS idx_micho_carrete_movs_trabajo ON micho_carrete_movs(trabajo_id);
+
 -- Micho Store: canales de venta con lo que cobran, y el precio de cada
 -- producto en cada canal. NULL = todavía no se sabe.
 CREATE TABLE IF NOT EXISTS micho_canales (

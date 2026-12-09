@@ -49,6 +49,11 @@ export type Consumible = {
   unidad: string | null;
   color: string | null;
   nota: string | null;
+  /** The filament spool loaded, when its grams are being counted (lib/micho/carretes). */
+  carrete_id: number | null;
+  /** Grams that spool has left, and had when it was registered. */
+  gramos: number | null;
+  gramos_inicial: number | null;
 };
 
 export type Trabajo = {
@@ -146,7 +151,13 @@ export function actualizarMaquina(id: number, datos: DatosMaquina): void {
     db.prepare(
       `UPDATE micho_maquinas SET nombre = ?, apodo = ?, tipo = ?, ranuras = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
     ).run(datos.nombre, datos.apodo ?? null, tipoValido(datos.tipo), ranuras, id);
-    // Fewer slots than before: what was loaded in the removed ones goes away.
+    // Fewer slots than before: what was loaded in the removed ones goes away,
+    // and a counted spool there goes back to the shelf.
+    db.prepare(
+      `INSERT INTO micho_carrete_movs (carrete_id, maquina_id, ranura, motivo)
+       SELECT carrete_id, maquina_id, ranura, 'descarga' FROM micho_maquina_consumibles
+        WHERE maquina_id = ? AND ranura > ? AND carrete_id IS NOT NULL`
+    ).run(id, ranuras);
     db.prepare(`DELETE FROM micho_maquina_consumibles WHERE maquina_id = ? AND ranura > ?`).run(id, ranuras);
     // A machine with no details yet gets the starting list of its (new) type.
     if (!detallesDe(id).length) {
@@ -199,34 +210,78 @@ export function guardarDetalles(maquinaId: number, filas: { clave: string; valor
 export function consumiblesDe(maquina: Pick<Maquina, 'id' | 'ranuras'>): Consumible[] {
   const filas = getDb()
     .prepare(
-      `SELECT c.ranura, c.insumo_id, ${NOMBRE_INSUMO_SQL} AS insumo, i.unidad, c.color, c.nota
+      `SELECT c.ranura, c.insumo_id, ${NOMBRE_INSUMO_SQL} AS insumo, i.unidad, c.color, c.nota,
+              c.carrete_id, k.gramos, k.gramos_inicial
          FROM micho_maquina_consumibles c LEFT JOIN micho_insumos i ON i.id = c.insumo_id
+         LEFT JOIN micho_carretes k ON k.id = c.carrete_id
         WHERE c.maquina_id = ?`
     )
     .all(maquina.id) as Consumible[];
   const porRanura = new Map(filas.map((f) => [f.ranura, f]));
   return Array.from({ length: maquina.ranuras }, (_, i) => {
     const ranura = i + 1;
-    return porRanura.get(ranura) ?? { ranura, insumo_id: null, insumo: null, unidad: null, color: null, nota: null };
+    return (
+      porRanura.get(ranura) ?? {
+        ranura,
+        insumo_id: null,
+        insumo: null,
+        unidad: null,
+        color: null,
+        nota: null,
+        carrete_id: null,
+        gramos: null,
+        gramos_inicial: null
+      }
+    );
   });
 }
 
-/** Loads a slot; with neither supply nor colour nor note, the slot is emptied. */
+/**
+ * Sets what a slot holds; with neither supply nor colour nor note, the slot is
+ * emptied. When the slot has a counted spool, this corrects what that spool is
+ * (a misspelt colour, the wrong material): swapping it for another filament is
+ * lib/micho/carretes' `nuevoEnRanura` / `cargarCarrete`. Emptying the slot puts
+ * the spool back on the shelf, or marks it as run out if nothing was left.
+ */
 export function cargarConsumible(
   maquinaId: number,
   ranura: number,
   datos: { insumoId: number | null; color?: string | null; nota?: string | null }
 ): void {
   const db = getDb();
-  if (!datos.insumoId && !datos.color && !datos.nota) {
-    db.prepare(`DELETE FROM micho_maquina_consumibles WHERE maquina_id = ? AND ranura = ?`).run(maquinaId, ranura);
-    return;
-  }
-  db.prepare(
-    `INSERT INTO micho_maquina_consumibles (maquina_id, ranura, insumo_id, color, nota) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(maquina_id, ranura) DO UPDATE SET insumo_id = excluded.insumo_id, color = excluded.color,
-       nota = excluded.nota, updated_at = CURRENT_TIMESTAMP`
-  ).run(maquinaId, ranura, datos.insumoId, datos.color ?? null, datos.nota ?? null);
+  db.transaction(() => {
+    const actual = db
+      .prepare(
+        `SELECT c.carrete_id, k.gramos FROM micho_maquina_consumibles c
+           LEFT JOIN micho_carretes k ON k.id = c.carrete_id WHERE c.maquina_id = ? AND c.ranura = ?`
+      )
+      .get(maquinaId, ranura) as { carrete_id: number | null; gramos: number | null } | undefined;
+    if (!datos.insumoId && !datos.color && !datos.nota) {
+      db.prepare(`DELETE FROM micho_maquina_consumibles WHERE maquina_id = ? AND ranura = ?`).run(maquinaId, ranura);
+      if (actual?.carrete_id) {
+        const acabado = (actual.gramos ?? 0) <= 0;
+        if (acabado) {
+          db.prepare(
+            `UPDATE micho_carretes SET gramos = 0, terminado_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+          ).run(actual.carrete_id);
+        }
+        db.prepare(
+          `INSERT INTO micho_carrete_movs (carrete_id, maquina_id, ranura, delta, motivo) VALUES (?, ?, ?, 0, ?)`
+        ).run(actual.carrete_id, maquinaId, ranura, acabado ? 'se acabó' : 'descarga');
+      }
+      return;
+    }
+    db.prepare(
+      `INSERT INTO micho_maquina_consumibles (maquina_id, ranura, insumo_id, color, nota) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(maquina_id, ranura) DO UPDATE SET insumo_id = excluded.insumo_id, color = excluded.color,
+         nota = excluded.nota, updated_at = CURRENT_TIMESTAMP`
+    ).run(maquinaId, ranura, datos.insumoId, datos.color ?? null, datos.nota ?? null);
+    if (actual?.carrete_id) {
+      db.prepare(
+        `UPDATE micho_carretes SET insumo_id = ?, color = ?, nota = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+      ).run(datos.insumoId, datos.color ?? null, datos.nota ?? null, actual.carrete_id);
+    }
+  })();
 }
 
 // ---------------------------------------------------------------------------

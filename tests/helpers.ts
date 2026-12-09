@@ -22,8 +22,10 @@ export function resetDb(): void {
     DELETE FROM micho_producto_piezas;
     DELETE FROM micho_canales;
     DELETE FROM micho_config;
-    DELETE FROM micho_cola;
+    DELETE FROM micho_carrete_movs;
     DELETE FROM micho_maquina_consumibles;
+    DELETE FROM micho_carretes;
+    DELETE FROM micho_cola;
     DELETE FROM micho_maquina_detalles;
     DELETE FROM micho_maquinas;
     DELETE FROM micho_product_tasks;

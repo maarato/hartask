@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { Gramos, Muestra } from '@/components/carrete';
 import { Color, ListaColores } from '@/components/color';
 import { Markdown } from '@/components/markdown';
 import { CLOSED_STATUSES, type TaskStatus } from '@/lib/hartask/types';
 import { listarProductos } from '@/lib/micho/catalogo';
 import { ajustes, costoHora } from '@/lib/micho/calculadora';
+import { gastoPorTrabajo, listarCarretes, type MovCarrete, movimientosCarretes, nombreCarrete } from '@/lib/micho/carretes';
 import { listarInsumos, nombreInsumo, pesos, resumenUso, tieneStock, todosLosCosteos, todosLosPuntosTemp } from '@/lib/micho/costos';
 import { obtenerFicha } from '@/lib/micho/fichas';
 import {
@@ -22,6 +24,7 @@ import {
   borrarMaquinaAction,
   bitacoraMaquinaAction,
   consumibleAction,
+  filamentoAction,
   costoMaquinaAction,
   editarMaquinaAction,
   encolarAction,
@@ -41,6 +44,29 @@ function fechaLocal(utc: string | null): string {
   if (!utc) return '';
   const d = new Date(`${utc.replace(' ', 'T')}Z`);
   return Number.isNaN(d.getTime()) ? utc : d.toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** One line of a machine's filament history. */
+function textoMov(v: MovCarrete, productos: Map<string | null, string>): string {
+  const que = [v.color, v.insumo].filter(Boolean).join(' ') || 'Filamento';
+  const g = Math.round(Math.abs(v.delta));
+  const impreso = [v.producto_slug ? productos.get(v.producto_slug) ?? v.producto_slug : null, v.descripcion]
+    .filter(Boolean)
+    .join(' — ');
+  switch (v.motivo) {
+    case 'impresión':
+      return `${que}: −${g} g${impreso ? ` · ${impreso}` : ''}${v.piezas ? ` (${v.piezas} pz)` : ''}`;
+    case 'carga':
+      return `Se cargó ${que}`;
+    case 'descarga':
+      return `${que} a la repisa`;
+    case 'ajuste':
+      return `${que}: ajuste ${v.delta > 0 ? '+' : '−'}${g} g${v.descripcion ? ` · ${v.descripcion}` : ''}`;
+    case 'se acabó':
+      return `${que}: se acabó${g ? ` (quedaban ${g} g en la cuenta)` : ''}`;
+    default:
+      return `${que}: ${v.motivo}`;
+  }
 }
 
 function Boton({
@@ -64,8 +90,15 @@ function Boton({
   );
 }
 
-export default async function MaquinaPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function MaquinaPage({
+  params,
+  searchParams
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ aviso_filamento?: string }>;
+}) {
   const { slug } = await params;
+  const { aviso_filamento } = await searchParams;
   const m = obtenerMaquina(slug);
   if (!m) notFound();
 
@@ -88,6 +121,12 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
   // A product whose variants take different things is put in stock as one of them.
   const costeos = todosLosCosteos();
   const variantesDe = (slug: string) => costeos.get(slug)?.variantes.map((v) => v.nombre) ?? [];
+  const esImpresora = m.tipo === 'Impresora 3D';
+  // Slots whose spool is counted: finishing a job asks how many grams each one spent.
+  const conCarrete = consumibles.filter((c) => c.carrete_id);
+  const repisa = esImpresora ? listarCarretes('repisa') : [];
+  const historial = esImpresora ? movimientosCarretes({ maquinaId: m.id, limite: 25 }) : [];
+  const gastados = gastoPorTrabajo(terminados.map((t) => t.id));
 
   return (
     <div className="stack sections">
@@ -133,61 +172,261 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
         </span>
       </section>
 
-      <section className="card stack">
-        <header className="section-head">
-          <h2>{m.ranuras > 1 ? `Consumibles cargados (${m.ranuras})` : 'Consumible cargado'}</h2>
-          {m.tipo === 'Impresora 3D' ? (
+      {esImpresora ? (
+        <section className="card stack" id="filamento">
+          <header className="section-head">
+            <h2>{m.ranuras > 1 ? `Filamento cargado (${m.ranuras})` : 'Filamento cargado'}</h2>
             <Link href={`/colores?maquina=${m.slug}`} className="task-link small">
               Qué imprimo con estos colores →
             </Link>
+          </header>
+          {aviso_filamento ? (
+            <p className="notice small">
+              {aviso_filamento}{' '}
+              <Link href={`/maquinas/${m.slug}#filamento`} className="task-link">
+                Cerrar
+              </Link>
+            </p>
           ) : null}
-        </header>
-        <div className="stack" style={{ gap: 8 }}>
-          {consumibles.map((c) => (
-            <form key={c.ranura} action={consumibleAction} className="row ranura-form" style={{ margin: 0 }}>
-              <input type="hidden" name="slug" value={m.slug} />
-              <input type="hidden" name="ranura" value={c.ranura} />
-              {m.ranuras > 1 ? <span className="ranura-num">{c.ranura}</span> : null}
-              <span className="ranura-actual">
-                {c.insumo || c.color ? (
-                  <>
-                    {c.insumo ? <strong>{c.insumo}</strong> : null} {c.color ? <Color nombre={c.color} /> : null}
-                    {c.insumo_id && porId.get(c.insumo_id) && resumenUso(porId.get(c.insumo_id)!, puntos.get(c.insumo_id) ?? []) ? (
-                      <span className="small temp-ref-maquina"> · {resumenUso(porId.get(c.insumo_id)!, puntos.get(c.insumo_id) ?? [])}</span>
+          <datalist id="productos-lista">
+            {productosLista.map((p) => (
+              <option key={p.slug} value={p.nombre} />
+            ))}
+          </datalist>
+          <div className="stack" style={{ gap: 12 }}>
+            {consumibles.map((c) => {
+              const cargado = Boolean(c.insumo || c.color);
+              const uso = c.insumo_id && porId.get(c.insumo_id) ? resumenUso(porId.get(c.insumo_id)!, puntos.get(c.insumo_id) ?? []) : null;
+              const campos = (accion: string) => (
+                <>
+                  <input type="hidden" name="slug" value={m.slug} />
+                  <input type="hidden" name="ranura" value={c.ranura} />
+                  <input type="hidden" name="accion" value={accion} />
+                </>
+              );
+              return (
+                <div key={c.ranura} className="ranura-carrete stack">
+                  <div className="ranura-linea">
+                    {m.ranuras > 1 ? <span className="ranura-num">{c.ranura}</span> : null}
+                    <span className="ranura-actual">
+                      {cargado ? (
+                        <>
+                          {c.color ? <Color nombre={c.color} /> : null} {c.insumo ? <strong>{c.insumo}</strong> : null}
+                          {uso ? <span className="small temp-ref-maquina"> · {uso}</span> : null}
+                          {c.nota ? <span className="muted small"> · {c.nota}</span> : null}
+                        </>
+                      ) : (
+                        <span className="muted">Vacía</span>
+                      )}
+                    </span>
+                    {c.carrete_id && c.gramos !== null ? (
+                      <Gramos gramos={c.gramos} inicial={c.gramos_inicial ?? c.gramos} />
+                    ) : cargado ? (
+                      <span className="muted small">sin gramos</span>
                     ) : null}
-                    {c.nota ? <span className="muted small"> · {c.nota}</span> : null}
-                  </>
-                ) : (
-                  <span className="muted">Vacía</span>
-                )}
-              </span>
-              <select name="insumo_id" defaultValue={c.insumo_id ?? ''} style={{ flex: '1 1 160px' }} aria-label="Material">
-                <option value="">Material…</option>
-                {insumos.map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {nombreInsumo(i)}
-                  </option>
+                  </div>
+
+                  {c.carrete_id ? (
+                    <form action={filamentoAction} className="row gasto-form">
+                      {campos('gasto')}
+                      <input name="gramos" inputMode="decimal" placeholder="g" aria-label="Gramos que gastó" className="g-input" required />
+                      <input name="que" list="productos-lista" placeholder="Qué imprimió (opcional)" aria-label="Qué imprimió" />
+                      <button type="submit" className="mini">
+                        Gastó
+                      </button>
+                    </form>
+                  ) : cargado ? (
+                    <form action={filamentoAction} className="row gasto-form">
+                      {campos('quedan')}
+                      <input name="gramos" inputMode="decimal" placeholder="g" aria-label="Gramos que tiene" className="g-input" required />
+                      <button type="submit" className="mini">
+                        Anotar cuánto tiene
+                      </button>
+                    </form>
+                  ) : null}
+
+                  <details className="ranura-mas">
+                    <summary className="small muted">{cargado ? 'Cambiar, pesar o quitar' : 'Cargar filamento'}</summary>
+                    <div className="stack" style={{ gap: 10, marginTop: 8 }}>
+                      <form action={filamentoAction} className="row form" style={{ marginTop: 0 }}>
+                        {campos('nuevo')}
+                        <select name="insumo_id" defaultValue="" style={{ flex: '1 1 150px' }} aria-label="Material">
+                          <option value="">Material…</option>
+                          {insumos.map((i) => (
+                            <option key={i.id} value={i.id}>
+                              {nombreInsumo(i)}
+                            </option>
+                          ))}
+                        </select>
+                        <input name="color" list="colores" placeholder="Color" style={{ flex: '1 1 120px' }} aria-label="Color" />
+                        <label className="row campo-num">
+                          <span className="muted small">Tiene</span>
+                          <input name="gramos" inputMode="decimal" placeholder="g" aria-label="Gramos que tiene" />
+                          <span className="muted small">de</span>
+                          <input name="gramos_inicial" inputMode="decimal" placeholder="1000" aria-label="Gramos que tenía nuevo (opcional)" />
+                          <span className="muted small">g</span>
+                        </label>
+                        <input name="nota" placeholder="Nota (marca, lote…)" style={{ flex: '1 1 140px' }} aria-label="Nota" />
+                        <button type="submit" className="mini">
+                          {cargado ? 'Cambiar por este' : 'Cargar'}
+                        </button>
+                      </form>
+                      {repisa.length ? (
+                        <form action={filamentoAction} className="row form" style={{ marginTop: 0 }}>
+                          {campos('repisa')}
+                          <select name="carrete_id" required defaultValue="" aria-label="Carrete de la repisa">
+                            <option value="" disabled>
+                              De la repisa…
+                            </option>
+                            {repisa.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {nombreCarrete(r)}
+                                {r.nota ? ` · ${r.nota}` : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <button type="submit" className="mini">
+                            Cargar ese
+                          </button>
+                        </form>
+                      ) : null}
+                      {c.carrete_id ? (
+                        <form action={filamentoAction} className="row form" style={{ marginTop: 0 }}>
+                          {campos('quedan')}
+                          <label className="row campo-num">
+                            <span className="muted small">Lo pesé, quedan</span>
+                            <input name="gramos" inputMode="decimal" placeholder="g" aria-label="Gramos que quedan" required />
+                            <span className="muted small">g</span>
+                          </label>
+                          <button type="submit" className="mini">
+                            Guardar
+                          </button>
+                        </form>
+                      ) : null}
+                      {cargado ? (
+                        <form action={consumibleAction} className="row form" style={{ marginTop: 0 }}>
+                          <input type="hidden" name="slug" value={m.slug} />
+                          <input type="hidden" name="ranura" value={c.ranura} />
+                          <select name="insumo_id" defaultValue={c.insumo_id ?? ''} style={{ flex: '1 1 150px' }} aria-label="Material">
+                            <option value="">Material…</option>
+                            {insumos.map((i) => (
+                              <option key={i.id} value={i.id}>
+                                {nombreInsumo(i)}
+                              </option>
+                            ))}
+                          </select>
+                          <input name="color" list="colores" defaultValue={c.color ?? ''} placeholder="Color" style={{ flex: '1 1 120px' }} aria-label="Color" />
+                          <input name="nota" defaultValue={c.nota ?? ''} placeholder="Nota" style={{ flex: '1 1 140px' }} aria-label="Nota" />
+                          <button type="submit" className="mini">
+                            Corregir
+                          </button>
+                        </form>
+                      ) : null}
+                      {cargado ? (
+                        <div className="row" style={{ marginTop: 0 }}>
+                          <form action={filamentoAction}>
+                            {campos('quitar')}
+                            <button type="submit" className="mini">
+                              {c.carrete_id ? 'Quitar (a la repisa)' : 'Vaciar'}
+                            </button>
+                          </form>
+                          {c.carrete_id ? (
+                            <form action={filamentoAction}>
+                              {campos('se_acabo')}
+                              <button type="submit" className="mini">
+                                Se acabó
+                              </button>
+                            </form>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      <span className="muted small">
+                        Gramos de filamento, sin el carrete vacío. “Corregir” cambia el nombre de este mismo carrete;
+                        para poner otro filamento usa el formulario de arriba y el que estaba se va a la repisa con lo que le
+                        quedaba.
+                      </span>
+                    </div>
+                  </details>
+                </div>
+              );
+            })}
+          </div>
+          {historial.length ? (
+            <details>
+              <summary className="small muted">Historial de filamento</summary>
+              <ul className="plain small" style={{ marginTop: 8 }}>
+                {historial.map((v) => (
+                  <li key={v.id}>
+                    {fechaLocal(v.created_at)} · {m.ranuras > 1 && v.ranura ? `[${v.ranura}] ` : ''}
+                    {textoMov(v, productos)}
+                  </li>
                 ))}
-              </select>
-              <input name="color" list="colores" defaultValue={c.color ?? ''} placeholder="Color" style={{ flex: '0 1 140px' }} />
-              <input name="nota" defaultValue={c.nota ?? ''} placeholder="Nota (marca, restante…)" style={{ flex: '1 1 160px' }} />
-              <button type="submit" className="mini">
-                Cargar
-              </button>
-              {c.insumo || c.color || c.nota ? (
-                <button type="submit" name="vaciar" value="1" className="mini">
-                  Vaciar
+              </ul>
+            </details>
+          ) : null}
+          {!insumos.length ? (
+            <span className="small">
+              Da de alta tus materiales en <Link href="/insumos" className="task-link">Insumos</Link> para elegirlos aquí.
+            </span>
+          ) : null}
+        </section>
+      ) : (
+      <section className="card stack">
+          <header className="section-head">
+            <h2>{m.ranuras > 1 ? `Consumibles cargados (${m.ranuras})` : 'Consumible cargado'}</h2>
+            {m.tipo === 'Impresora 3D' ? (
+              <Link href={`/colores?maquina=${m.slug}`} className="task-link small">
+                Qué imprimo con estos colores →
+              </Link>
+            ) : null}
+          </header>
+          <div className="stack" style={{ gap: 8 }}>
+            {consumibles.map((c) => (
+              <form key={c.ranura} action={consumibleAction} className="row ranura-form" style={{ margin: 0 }}>
+                <input type="hidden" name="slug" value={m.slug} />
+                <input type="hidden" name="ranura" value={c.ranura} />
+                {m.ranuras > 1 ? <span className="ranura-num">{c.ranura}</span> : null}
+                <span className="ranura-actual">
+                  {c.insumo || c.color ? (
+                    <>
+                      {c.insumo ? <strong>{c.insumo}</strong> : null} {c.color ? <Color nombre={c.color} /> : null}
+                      {c.insumo_id && porId.get(c.insumo_id) && resumenUso(porId.get(c.insumo_id)!, puntos.get(c.insumo_id) ?? []) ? (
+                        <span className="small temp-ref-maquina"> · {resumenUso(porId.get(c.insumo_id)!, puntos.get(c.insumo_id) ?? [])}</span>
+                      ) : null}
+                      {c.nota ? <span className="muted small"> · {c.nota}</span> : null}
+                    </>
+                  ) : (
+                    <span className="muted">Vacía</span>
+                  )}
+                </span>
+                <select name="insumo_id" defaultValue={c.insumo_id ?? ''} style={{ flex: '1 1 160px' }} aria-label="Material">
+                  <option value="">Material…</option>
+                  {insumos.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {nombreInsumo(i)}
+                    </option>
+                  ))}
+                </select>
+                <input name="color" list="colores" defaultValue={c.color ?? ''} placeholder="Color" style={{ flex: '0 1 140px' }} />
+                <input name="nota" defaultValue={c.nota ?? ''} placeholder="Nota (marca, restante…)" style={{ flex: '1 1 160px' }} />
+                <button type="submit" className="mini">
+                  Cargar
                 </button>
-              ) : null}
-            </form>
-          ))}
-        </div>
-        {!insumos.length ? (
-          <span className="small">
-            Da de alta tus materiales en <Link href="/insumos" className="task-link">Insumos</Link> para elegirlos aquí.
-          </span>
-        ) : null}
-      </section>
+                {c.insumo || c.color || c.nota ? (
+                  <button type="submit" name="vaciar" value="1" className="mini">
+                    Vaciar
+                  </button>
+                ) : null}
+              </form>
+            ))}
+          </div>
+          {!insumos.length ? (
+            <span className="small">
+              Da de alta tus materiales en <Link href="/insumos" className="task-link">Insumos</Link> para elegirlos aquí.
+            </span>
+          ) : null}
+        </section>
+      )}
 
       <section className="card stack">
         <header className="section-head">
@@ -227,11 +466,21 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
                       Empezar
                     </Boton>
                   ) : null}
-                  {t.producto_slug && variantesDe(t.producto_slug).length ? (
-                    <form action={trabajoAction} className="row mini-form">
-                      <input type="hidden" name="id" value={t.id} />
-                      <input type="hidden" name="estado" value="Hecho" />
-                      <input type="hidden" name="a_stock" value="1" />
+                  <form action={trabajoAction} className="row hecho-form">
+                    <input type="hidden" name="id" value={t.id} />
+                    <input type="hidden" name="estado" value="Hecho" />
+                    {conCarrete.map((c) => (
+                      <label key={c.ranura} className="g-ranura" title={`Gramos que gastó${c.color ? ` de ${c.color}` : ''}`}>
+                        {m.ranuras > 1 ? <Muestra nombre={c.color} /> : null}
+                        <input
+                          name={`gramos_${c.ranura}`}
+                          inputMode="decimal"
+                          placeholder="g"
+                          aria-label={`Gramos que gastó${c.color ? ` de ${c.color}` : ''}`}
+                        />
+                      </label>
+                    ))}
+                    {t.producto_slug && variantesDe(t.producto_slug).length ? (
                       <select name="variante" aria-label="Variante que se fabricó">
                         {variantesDe(t.producto_slug).map((v) => (
                           <option key={v} value={v}>
@@ -239,18 +488,16 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
                           </option>
                         ))}
                       </select>
-                      <button type="submit" className="mini">
+                    ) : null}
+                    {t.producto_slug ? (
+                      <button type="submit" name="a_stock" value="1" className="mini">
                         Hecho + stock
                       </button>
-                    </form>
-                  ) : t.producto_slug ? (
-                    <Boton accion={trabajoAction} campos={{ id: t.id, estado: 'Hecho', a_stock: '1' }}>
-                      Hecho + stock
-                    </Boton>
-                  ) : null}
-                  <Boton accion={trabajoAction} campos={{ id: t.id, estado: 'Hecho' }}>
-                    Hecho
-                  </Boton>
+                    ) : null}
+                    <button type="submit" className="mini">
+                      Hecho
+                    </button>
+                  </form>
                   {t.estado === 'En cola' ? (
                     <Boton accion={trabajoAction} campos={{ id: t.id, estado: 'borrar' }}>
                       Quitar
@@ -283,6 +530,7 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
         </form>
         <span className="muted small">
           “Hecho + stock” suma las piezas al stock del producto y descuenta sus materiales, como “Fabriqué”.
+          {conCarrete.length ? ' Lo que escribas en “g” al terminar se le resta al carrete.' : ''}
         </span>
         {terminados.length ? (
           <details>
@@ -291,6 +539,7 @@ export default async function MaquinaPage({ params }: { params: Promise<{ slug: 
               {terminados.map((t) => (
                 <li key={t.id}>
                   {fechaLocal(t.finished_at)} · {t.estado} · {nombreTrabajo(t, productos)} · {t.piezas} pz
+                  {gastados.get(t.id) ? ` · ${Math.round(gastados.get(t.id)!)} g` : ''}
                 </li>
               ))}
             </ul>
