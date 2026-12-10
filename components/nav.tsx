@@ -9,13 +9,14 @@ const TABS = [
   { href: '/summary', label: 'Summary' },
   { href: '/contexts', label: 'Contextos' },
   { href: '/agents', label: 'Agentes' },
+  { href: '/chat', label: 'Chat' },
   { href: '/harness', label: 'Harness' },
   { href: '/settings', label: 'Configuración' }
 ] as const;
 
 /**
- * One of the two client components in the app, the other being the Mermaid
- * renderer. A layout does not receive the current pathname on the server, and
+ * One of the three client components in the app, with the Mermaid renderer and
+ * the chat. A layout does not receive the current pathname on the server, and
  * keeping the nav in the layout means a new page gets correct highlighting
  * without having to remember to pass its own route.
  *

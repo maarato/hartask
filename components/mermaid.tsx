@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react';
 /**
  * Renders a Mermaid diagram.
  *
- * Mermaid draws in the browser, so this is a client component — the second and
- * only other one after the nav. It is imported dynamically, so the library is
+ * Mermaid draws in the browser, so this is a client component — one of three,
+ * with the nav and the chat. It is imported dynamically, so the library is
  * fetched only on a page that actually has a diagram to draw.
  *
  * The source is what shows until the SVG is ready, and what stays if rendering

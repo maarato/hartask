@@ -175,3 +175,14 @@ the rest of the UI has no authentication at all, so an instance reachable from
 the internet exposes its board to anyone with the URL. Put access control in
 front of it — Cloudflare Access, basic auth on a proxy, a private network —
 before exposing one.
+
+An instance listens only on this machine unless told otherwise. The one that
+serves as a peer needs `HARTASK_HOST=0.0.0.0` (or the address its proxy
+reaches), and, for its own pages to open under its public name, that name in
+`HARTASK_ALLOWED_HOSTS`. A peer's `POST /api/sync` is let through under any
+name, because it carries the secret; everything else is refused unless the
+Host is localhost, an IP address or a listed name. A proxy in front should
+pass the original `Host` (`proxy_set_header Host $host` in nginx), or at least
+`X-Forwarded-Host`; and if it reaches the app under an upstream name (such as
+`hartask:43127` in Docker), that name goes in `HARTASK_ALLOWED_HOSTS` too. See
+Security in `docs/NEXT-STEPS.md`.

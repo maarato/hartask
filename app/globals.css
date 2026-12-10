@@ -206,3 +206,70 @@ summary { cursor:pointer; }
 /* The composed role brief: long, monospaced and meant to be selected whole,
    so it gets room rather than the tight box a diagram source needs. */
 .brief { max-height:480px; overflow:auto; white-space:pre-wrap; line-height:1.5; }
+
+/* A link that does what a button does, for actions that are navigation. A
+   <button> inside an <a> is invalid and announces twice. */
+.button {
+  display:inline-block; background:#1b222b; border:1px solid #2a2f37; border-radius:8px;
+  padding:8px 10px; white-space:nowrap;
+}
+.button:hover { background:#232c37; }
+button.secondary { background:transparent; }
+button:disabled { opacity:.5; cursor:default; }
+
+/* Chat. The conversation list sits beside the log on a wide screen and above
+   it on a narrow one; the log scrolls on its own so the input never leaves the
+   screen. */
+.chat-layout { display:grid; grid-template-columns:minmax(200px, 260px) 1fr; gap:16px; align-items:start; }
+@media (max-width: 820px) { .chat-layout { grid-template-columns:1fr; } }
+.chat-side { gap:10px; }
+.chat-side > .chip { text-align:center; }
+.chat-conversations { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:2px; }
+.chat-conversations li { display:flex; align-items:center; gap:4px; border-radius:8px; padding:2px 2px 2px 8px; }
+.chat-conversations li[aria-current="page"] { background:#1b2740; }
+.chat-conversations li a {
+  flex:1; min-width:0; font-size:13px; color:#c3cad4;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:4px 0;
+}
+.chat-conversations li a:hover { color:#f5f7fa; }
+.chat-conversations form { margin:0; }
+
+.chat { display:flex; flex-direction:column; gap:12px; padding:0; min-height:420px; }
+.chat-log {
+  display:flex; flex-direction:column; gap:10px; padding:16px;
+  max-height:calc(100vh - 290px); min-height:320px; overflow-y:auto;
+}
+.chat-empty { margin:auto 0; text-align:center; }
+.chat-msg { max-width:88%; line-height:1.55; overflow-wrap:anywhere; }
+.chat-user { align-self:flex-end; background:#1b2740; border:1px solid #2b3a5c; border-radius:12px 12px 2px 12px; padding:8px 12px; }
+.chat-assistant { align-self:flex-start; }
+.chat-text > :first-child { margin-top:0; }
+.chat-text > :last-child { margin-bottom:0; }
+.chat-text p { margin:0 0 8px; }
+.chat-text ul, .chat-text ol { margin:0 0 8px; padding-left:22px; }
+.chat-text h4 { margin:10px 0 6px; font-size:14px; }
+.chat-text pre, .chat-pre {
+  margin:6px 0; padding:10px; overflow-x:auto; white-space:pre-wrap; overflow-wrap:anywhere;
+  background:#0e1216; border:1px solid #2a2f37; border-radius:8px; font-size:12px; line-height:1.5;
+}
+.chat-result { color:#9aa4b2; max-height:260px; overflow-y:auto; }
+.chat-tool {
+  align-self:stretch; border:1px solid #232a33; border-left:3px solid #3b4350;
+  border-radius:8px; padding:6px 10px; font-size:13px; background:#10141a;
+}
+.chat-tool[data-state="pending"] { border-left-color:#c98a2b; background:#191710; border-color:#4a4326; }
+.chat-tool[data-state="ok"] { border-left-color:#2f9e6b; }
+.chat-tool[data-state="error"] { border-left-color:#c0453d; }
+.chat-tool[data-state="declined"] { opacity:.65; }
+.chat-tool summary { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.chat-tool-name { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; }
+.badge[data-chat-state="pending"] { border-color:#c98a2b; color:#f0c274; }
+.badge[data-chat-state="running"] { border-color:#3d6be0; color:#9dbaff; }
+.badge[data-chat-state="ok"] { border-color:#2f9e6b; color:#82dcb2; }
+.badge[data-chat-state="error"] { border-color:#c0453d; color:#f2938c; }
+.badge[data-chat-state="declined"] { border-color:#4a5260; color:#8b93a1; }
+.chat-approval { margin:8px 0 2px; }
+.chat-notice { margin:0; }
+.chat-thinking { margin:0; }
+.chat-input { display:flex; gap:8px; align-items:flex-end; padding:0 16px 16px; }
+.chat-input textarea { flex:1; min-height:44px; max-height:200px; }

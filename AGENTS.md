@@ -81,9 +81,31 @@ or against another Hartask instance when it is `https:`. See `docs/SYNC.md`. Syn
 never returned by the API or rendered in the UI — when adding a setting, decide
 whether it is a secret before it reaches a page.
 
+`HARTASK_HOST` (or `host` in the file) is the address the server listens on,
+`127.0.0.1` by default; `scripts/serve.mjs` resolves it with the port, before
+Next binds either. `0.0.0.0` opens the board to the network, where anyone can
+read and change it. `HARTASK_ALLOWED_HOSTS` (or `allowedHosts`) lists names,
+besides localhost and bare IP addresses, that Hartask answers to. Both are read
+at boot and shown read-only on `/settings`.
+
 `HARTASK_AUTO_ARCHIVE` turns on archiving past the threshold without being
 asked. It runs after a mutation, never during a render — a page render must not
 change state — and restoring a task deliberately does not re-trigger it.
+
+The chat tab is configured by `chatProvider`, `chatBaseUrl`, `chatModel`,
+`chatApiKey` and `chatWrites` (`HARTASK_CHAT_PROVIDER`, `HARTASK_CHAT_BASE_URL`,
+`HARTASK_CHAT_MODEL`, `HARTASK_CHAT_API_KEY`, `HARTASK_CHAT_WRITES`). It is off
+until a provider is chosen. The key is a secret exactly like the sync token, and
+two rules follow it around: a stored key is forgotten when the provider or the
+URL changes without a new one, and a provider's own variable (`GROQ_API_KEY`
+and the rest in `lib/hartask/chat/presets.ts`) is only ever sent to that
+provider's own host. `PATCH /api/settings` refuses every `chat*` key: where the
+board goes and what the chat may change is a person's call on `/settings`.
+The chat's tools are classified one by one in
+`CHAT_TOOL_POLICY` (`lib/hartask/chat/tools.ts`), and a test fails when the MCP
+server registers a tool that map does not name — so adding an MCP tool means
+deciding whether the chat may read it, write it, write it only with approval,
+or not touch it.
 
 `/settings` writes the config file. Only settings that take effect immediately
 are editable there; anything read at boot stays read-only. When adding a
@@ -103,7 +125,9 @@ is to delete `.next` and restart, but not doing it is cheaper. Tests live in `te
 gets its own temporary database through `HARTASK_DATABASE`, set in
 `tests/setup.ts`, so they never touch the project's board. They cover the
 repository layer: id generation, event recording, ordering, the tree, and the
-archiving rules. Behaviour asserted in a commit message belongs in a test.
+archiving rules — plus the MCP tools, and the chat end to end against a
+scripted provider, including its two HTTP routes. Behaviour asserted in a
+commit message belongs in a test.
 
 ## Conventions this codebase already follows
 
@@ -111,13 +135,22 @@ archiving rules. Behaviour asserted in a commit message belongs in a test.
   `lib/hartask/repositories/*`; they never write queries inline.
 - **Server-rendered by default.** Pages are server components and mutations go
   through server actions; disclosure uses native `<details>`/`<summary>`,
-  including the task cards, which are collapsed by default. There are exactly two
+  including the task cards, which are collapsed by default. There are exactly three
   `'use client'` components, and each says in the file why the server could not
   answer: `components/nav.tsx`, because a layout does not receive the pathname
-  and the tab bar has to know which tab is active, and `components/mermaid.tsx`,
-  because Mermaid draws in the browser. Both are used from more than one page
-  now, which is the test of whether a client component earned its place. Reach for a client component only when
-  the server genuinely cannot answer, and say why in the file.
+  and the tab bar has to know which tab is active; `components/mermaid.tsx`,
+  because Mermaid draws in the browser; and `components/chat.tsx`, because a
+  chat turn streams for many seconds and a server render answers once, at the
+  end. That last one is also why the chat mutates through a route handler
+  (`/api/chat`, NDJSON) rather than a server action, which cannot stream. The
+  test of whether a client component earned its place is that the server
+  genuinely cannot answer; reach for one only then, and say why in the file.
+- **`middleware.ts` gates every request**, with the rules in
+  `lib/hartask/guard.ts`: the Host must name this machine, a browser's write
+  must come from Hartask's own pages, and a body sent to the API must be JSON.
+  A new route gets this for free; one that has to answer another host (only
+  the sync peer does) is an exception written there, with its reason. Send
+  `Content-Type: application/json` when calling the API.
 - **Any page or route that reads the database sets `export const dynamic =
   'force-dynamic'`**, otherwise Next tries to prerender it at build time.
 - **`better-sqlite3` is a native addon** and is listed in

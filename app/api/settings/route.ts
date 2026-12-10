@@ -34,6 +34,17 @@ export async function PATCH(request: Request) {
     );
   }
 
+  // The chat's settings decide where the board and the key go, and how much
+  // the chat may change. That is a person's call on /settings, not something
+  // an agent with HTTP access sets for itself.
+  const chatKeys = Object.keys(body).filter((key) => key.startsWith('chat'));
+  if (chatKeys.length) {
+    return NextResponse.json(
+      { error: `${chatKeys.join(', ')}: the chat is configured by a person on /settings` },
+      { status: 403 }
+    );
+  }
+
   const projectName = typeof body.projectName === 'string' ? body.projectName.trim() : undefined;
   if (body.projectName !== undefined && !projectName) {
     return NextResponse.json({ error: '`projectName` cannot be empty' }, { status: 400 });
@@ -54,7 +65,9 @@ export async function PATCH(request: Request) {
     });
     if (projectName) renameProject(config.projectName);
 
-    return NextResponse.json({ config, settings: listSettings() });
+    // Same rule as GET: whether a secret is set, never what it is. The raw
+    // config used to go back here, sync token and all.
+    return NextResponse.json({ config: redactedConfig(), settings: listSettings() });
   } catch (error) {
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }

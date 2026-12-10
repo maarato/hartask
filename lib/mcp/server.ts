@@ -1,5 +1,6 @@
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { autoArchiveIfEnabled } from '@/lib/hartask/auto-archive';
 import { syncSettings } from '@/lib/hartask/config';
 import { HARTASK_AGENT_CONTRACT } from '@/lib/hartask/contract';
 import { redactedConfig } from '@/lib/hartask/settings';
@@ -9,7 +10,7 @@ import {
   listHarnessComponents,
   runHarnessScan
 } from '@/lib/hartask/repositories/harness';
-import { createHandoff, getLatestHandoff } from '@/lib/hartask/repositories/handoff';
+import { createHandoff, getLatestHandoff, listHandoffs } from '@/lib/hartask/repositories/handoff';
 import {
   claimNextPrompt,
   completePrompt,
@@ -37,7 +38,7 @@ import {
 import { listOrigins } from '@/lib/hartask/sync/identity';
 import { isRemoteStoreUrl, SyncRefusedError } from '@/lib/hartask/sync/remote';
 import { lastSync, runSync } from '@/lib/hartask/sync/run';
-import { TASK_STATUSES } from '@/lib/hartask/types';
+import { PROMPT_STATUSES, TASK_STATUSES, type TaskNode } from '@/lib/hartask/types';
 
 /**
  * Hartask over MCP.
@@ -56,6 +57,44 @@ const json = (value: unknown) => ({
 });
 
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }] });
+
+/**
+ * Hints for MCP clients about what a tool does. The spec's defaults assume the
+ * worst — not read-only, destructive — so only what is true is said here:
+ * READ_ONLY on tools that change nothing, ADDITIVE on writes that only append.
+ *
+ * hartask_get_harness is not marked read-only: with rescan it rewrites the
+ * stored scan, and a hint that is true only sometimes is not a hint.
+ */
+const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
+const ADDITIVE = { destructiveHint: false, openWorldHint: false } as const;
+
+/**
+ * A task tree reduced to what a list is for: telling tasks apart and seeing
+ * where each one stands. The full row is one hartask_get_task away, and a
+ * large board in full does not fit in a small model's context.
+ */
+type CompactTask = {
+  public_id: string;
+  title: string;
+  status: string;
+  category: string | null;
+  next_action: string | null;
+  blocked_reason: string | null;
+  children?: CompactTask[];
+};
+
+function compactTree(nodes: TaskNode[]): CompactTask[] {
+  return nodes.map((node) => ({
+    public_id: node.public_id,
+    title: node.title,
+    status: node.status,
+    category: node.category,
+    next_action: node.next_action,
+    blocked_reason: node.blocked_reason,
+    ...(node.children.length ? { children: compactTree(node.children) } : {})
+  }));
+}
 
 const failure = (message: string) => ({
   content: [{ type: 'text' as const, text: message }],
@@ -95,6 +134,10 @@ function briefing() {
       important_files: handoff.important_files
     },
     queued_prompts: queued.length,
+    // The index, never the bodies. hartask_get_context_doc promises it rides
+    // here, and an agent that has to already know a document exists in order
+    // to find it never reads one.
+    contexts: contextIndex(),
     recent_events: listEvents({ limit: 10 }).map((event) => ({
       at: event.created_at,
       type: event.event_type,
@@ -119,6 +162,7 @@ export function createHartaskMcpServer(): McpServer {
     {
       description:
         'The cold-start briefing: what this project is, what was being worked on, what is next, and what is queued. Call this before substantial work.',
+      annotations: READ_ONLY,
       inputSchema: {}
     },
     async () => json(briefing())
@@ -128,6 +172,7 @@ export function createHartaskMcpServer(): McpServer {
     'hartask_get_context',
     {
       description: 'The same project state as hartask_start_session. Use either.',
+      annotations: READ_ONLY,
       inputSchema: {}
     },
     async () => json(briefing())
@@ -140,17 +185,34 @@ export function createHartaskMcpServer(): McpServer {
   server.registerTool(
     'hartask_list_tasks',
     {
-      description: 'The task board, as a hierarchy. Archived tasks are excluded.',
+      description:
+        'The task board, as a hierarchy. Archived tasks are excluded unless asked for. ' +
+        'On a large board, filter, or pass compact for titles and states only.',
+      annotations: READ_ONLY,
       inputSchema: {
         status: z.array(z.enum(TASK_STATUSES)).optional().describe('Filter by status'),
-        include_closed: z.boolean().optional().describe('Defaults to true')
+        include_closed: z.boolean().optional().describe('Defaults to true'),
+        category: z
+          .string()
+          .nullable()
+          .optional()
+          .describe('Only this area, e.g. "sync"; null for tasks with no category'),
+        include_archived: z.boolean().optional().describe('Also list archived tasks'),
+        compact: z
+          .boolean()
+          .optional()
+          .describe('Id, title, status, category, next action and blocker only')
       }
     },
-    async ({ status, include_closed }) =>
-      json({
-        counts: countTasksByStatus(),
-        tasks: listTaskTree({ status, includeClosed: include_closed ?? true })
-      })
+    async ({ status, include_closed, category, include_archived, compact }) => {
+      const tree = listTaskTree({
+        status,
+        includeClosed: include_closed ?? true,
+        category,
+        includeArchived: include_archived ?? false
+      });
+      return json({ counts: countTasksByStatus(), tasks: compact ? compactTree(tree) : tree });
+    }
   );
 
   server.registerTool(
@@ -158,6 +220,7 @@ export function createHartaskMcpServer(): McpServer {
     {
       description:
         'Create a task. Use parent_id to nest it under another, which is how a goal gets its steps.',
+      annotations: ADDITIVE,
       inputSchema: {
         title: z.string(),
         description: z.string().optional(),
@@ -178,18 +241,20 @@ export function createHartaskMcpServer(): McpServer {
     async ({ title, description, status, next_action, parent_id, priority, category, agent_id }) => {
       const parent = parent_id ? getTaskByRef(parent_id) : null;
       if (parent_id && !parent) return failure(`Parent task not found: ${parent_id}`);
-      return json(
-        createTask({
-          title,
-          description,
-          status,
-          nextAction: next_action,
-          parentId: parent?.id ?? null,
-          priority,
-          category,
-          agentId: agent_id ?? 'mcp'
-        })
-      );
+      const created = createTask({
+        title,
+        description,
+        status,
+        nextAction: next_action,
+        parentId: parent?.id ?? null,
+        priority,
+        category,
+        agentId: agent_id ?? 'mcp'
+      });
+      // The same rule the HTTP routes follow: after a mutation that can raise
+      // the archivable count, never during a read. Restoring is not one.
+      autoArchiveIfEnabled();
+      return json(created);
     }
   );
 
@@ -197,6 +262,7 @@ export function createHartaskMcpServer(): McpServer {
     'hartask_get_task',
     {
       description: 'One task with its notes and its full event history.',
+      annotations: READ_ONLY,
       inputSchema: { id: z.string().describe('Public id such as TASK-001, or the numeric id') }
     },
     async ({ id }) => {
@@ -210,6 +276,7 @@ export function createHartaskMcpServer(): McpServer {
     'hartask_claim_task',
     {
       description: 'Take a task and mark it in progress, before starting work on it.',
+      annotations: ADDITIVE,
       inputSchema: {
         id: z.string(),
         agent_id: z.string().optional().describe('Who is taking it')
@@ -218,7 +285,9 @@ export function createHartaskMcpServer(): McpServer {
     async ({ id, agent_id }) => {
       const task = getTaskByRef(id);
       if (!task) return failure(`Task not found: ${id}`);
-      return json(setTaskStatus(task.id, 'IN_PROGRESS', { agentId: agent_id ?? 'mcp' }));
+      const claimed = setTaskStatus(task.id, 'IN_PROGRESS', { agentId: agent_id ?? 'mcp' });
+      autoArchiveIfEnabled();
+      return json(claimed);
     }
   );
 
@@ -256,18 +325,18 @@ export function createHartaskMcpServer(): McpServer {
     }) => {
       const task = getTaskByRef(id);
       if (!task) return failure(`Task not found: ${id}`);
-      return json(
-        updateTask(task.id, {
-          status,
-          title,
-          description,
-          nextAction: next_action,
-          blockedReason: blocked_reason,
-          priority,
-          category,
-          agentId: agent_id ?? 'mcp'
-        })
-      );
+      const updated = updateTask(task.id, {
+        status,
+        title,
+        description,
+        nextAction: next_action,
+        blockedReason: blocked_reason,
+        priority,
+        category,
+        agentId: agent_id ?? 'mcp'
+      });
+      if (status) autoArchiveIfEnabled();
+      return json(updated);
     }
   );
 
@@ -309,6 +378,7 @@ export function createHartaskMcpServer(): McpServer {
         'It is the whole text, not an append. Change it for a real architectural or product ' +
         'shift — where you left off is a handoff, and how a part works is a shared context ' +
         '(hartask_write_context_doc).',
+      annotations: { destructiveHint: true },
       inputSchema: { context: z.string() }
     },
     async ({ context }) => json(updateProjectSummary(context))
@@ -318,6 +388,7 @@ export function createHartaskMcpServer(): McpServer {
     'hartask_add_note',
     {
       description: 'Write a note on a task. Notes are what was written; events are what happened.',
+      annotations: ADDITIVE,
       inputSchema: { id: z.string(), body: z.string() }
     },
     async ({ id, body }) => {
@@ -332,6 +403,7 @@ export function createHartaskMcpServer(): McpServer {
     {
       description:
         'Record something meaningful that happened. Meaningful, not every file write: status transitions are recorded automatically.',
+      annotations: ADDITIVE,
       inputSchema: {
         event_type: z.string().describe('Such as TEST_FAILED or DECISION_MADE'),
         summary: z.string().optional(),
@@ -362,6 +434,7 @@ export function createHartaskMcpServer(): McpServer {
     {
       description:
         'Queue an instruction for an agent to execute. Created as DRAFT unless status says READY, so nothing is claimable by accident.',
+      annotations: ADDITIVE,
       inputSchema: {
         prompt: z.string().describe('The instruction itself'),
         title: z.string().optional(),
@@ -376,6 +449,25 @@ export function createHartaskMcpServer(): McpServer {
       return json(
         createPrompt({ prompt, title, taskId: task?.id ?? null, status, priority })
       );
+    }
+  );
+
+  server.registerTool(
+    'hartask_list_prompts',
+    {
+      description:
+        'The Prompt Stack in queue order, with every status unless filtered. Reading it claims ' +
+        'nothing: use hartask_claim_next_prompt to take work.',
+      annotations: READ_ONLY,
+      inputSchema: {
+        status: z.array(z.enum(PROMPT_STATUSES)).optional().describe('Filter by status'),
+        task_id: z.string().optional().describe('Only the prompts serving this task')
+      }
+    },
+    async ({ status, task_id }) => {
+      const task = task_id ? getTaskByRef(task_id) : null;
+      if (task_id && !task) return failure(`Task not found: ${task_id}`);
+      return json(listPrompts({ status, taskId: task?.id }));
     }
   );
 
@@ -438,6 +530,7 @@ export function createHartaskMcpServer(): McpServer {
       description:
         'Read one shared context in full. The index of what exists rides in every ' +
         'hartask_get_context briefing, so you never have to guess a slug.',
+      annotations: READ_ONLY,
       inputSchema: { slug: z.string() }
     },
     async ({ slug }) => {
@@ -515,6 +608,7 @@ export function createHartaskMcpServer(): McpServer {
     {
       description:
         'What instructions, skills, agents, MCP servers and hooks apply to this project. Reports what was found on disk, not what it means.',
+      annotations: { destructiveHint: false, openWorldHint: false },
       inputSchema: {
         rescan: z.boolean().optional().describe('Read the disk again instead of the stored scan')
       }
@@ -544,10 +638,42 @@ export function createHartaskMcpServer(): McpServer {
   // -------------------------------------------------------------------------
 
   server.registerTool(
+    'hartask_list_handoffs',
+    {
+      description:
+        'Previous checkpoints, newest first: how the state of the project was understood over ' +
+        'time. The current one is also in the hartask_start_session briefing.',
+      annotations: READ_ONLY,
+      inputSchema: {
+        limit: z.number().int().min(1).max(50).optional().describe('Defaults to 5')
+      }
+    },
+    async ({ limit }) =>
+      json(
+        listHandoffs(limit ?? 5).map((handoff) => ({
+          at: handoff.created_at,
+          source: handoff.source,
+          current_task: handoff.current_task && {
+            id: handoff.current_task.public_id,
+            title: handoff.current_task.title
+          },
+          what_was_done: handoff.what_was_done,
+          current_state: handoff.current_state,
+          next_step: handoff.next_step,
+          known_problems: handoff.known_problems?.split('\n').filter(Boolean) ?? [],
+          important_files: handoff.important_files,
+          important_decisions: handoff.important_decisions
+        }))
+      )
+  );
+
+  server.registerTool(
     'hartask_update_handoff',
     {
       description:
         'Write a checkpoint: where the work stands and what comes next. After meaningful progress and before ending a session, not after every tool call.',
+      // Append-only: the previous checkpoint stays in the history.
+      annotations: ADDITIVE,
       inputSchema: {
         current_task: z.string().optional(),
         done: z.string().optional().describe('What was implemented'),
@@ -757,10 +883,12 @@ export function hartaskToolNames(): string[] {
     'hartask_add_note',
     'hartask_record_event',
     'hartask_create_prompt',
+    'hartask_list_prompts',
     'hartask_claim_next_prompt',
     'hartask_complete_prompt',
     'hartask_fail_prompt',
     'hartask_update_handoff',
+    'hartask_list_handoffs',
     'hartask_archive_task',
     'hartask_write_project_context',
     'hartask_sync',

@@ -10,6 +10,8 @@ server, use that: `hartask_start_session` for the briefing,
 stop, and `hartask://` resources for state you only need to read.
 
 Otherwise the same operations are plain HTTP on the same port, described below.
+Send bodies with `Content-Type: application/json`: Hartask refuses any other
+declared type, because that is the shape a request from another website takes.
 
 If Hartask does not respond, start it with `npm run dev` inside `./hartask/` —
 do not read `./hartask/data/hartask.sqlite` directly, and do not treat Hartask

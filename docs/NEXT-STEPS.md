@@ -108,6 +108,81 @@ re-trigger it; archiving straight back would be the feature fighting the user.
 Archiving is attributed to `auto-archive` on each event, so a board that
 emptied itself is distinguishable from one someone cleared by hand.
 
+The MCP tools follow the same rule as the HTTP routes: `hartask_create_task`,
+`hartask_claim_task` and a status change through `hartask_update_task` run it;
+restoring through `hartask_archive_task` does not. Before the chat, MCP never
+ran it at all, which nobody had noticed because nothing wrote the board through
+MCP while someone watched.
+
+## Chat
+
+A `/chat` tab where a person talks to a model about the board. Off until a
+provider is chosen on `/settings`.
+
+- **One client, every provider.** OpenRouter, Groq, DeepSeek, Qwen, OpenAI,
+  Mistral, Gemini, Ollama and LM Studio all speak `POST /chat/completions` with
+  tools. What each one bends is written in its preset
+  (`lib/hartask/chat/presets.ts`), verified against each provider's
+  documentation on 2026-12-09: Groq refuses `name` on a tool message, Mistral
+  wants nine-character call ids, Gemini 3+ refuses a turn whose thought
+  signature did not come back, DeepSeek with thinking on refuses a history
+  without every earlier turn's reasoning (so its preset turns thinking off, and
+  the OpenRouter preset does the same for DeepSeek models), and OpenAI's models
+  from 5.1 on take tools on this endpoint only with `reasoning_effort: "none"`.
+  Each of these has a test.
+- **Its hands are the MCP tools.** The chat connects to the same server `/mcp`
+  serves, in process, and offers the model those tools. It reads no source
+  code and runs no command. `CHAT_TOOL_POLICY` classifies every tool — read,
+  write, instructional (always asks, even in `auto`: Project Context,
+  checkpoints, shared documents, prompts, because every later agent reads
+  them), or denied (sync, claiming or closing prompts, duplicates). A test
+  fails when the server registers a tool the map does not name. Prompts the
+  chat queues are always DRAFT: a READY prompt is work a coding agent would
+  run on the chat's word.
+- **Writes wait for the person** by default (`chatWrites: ask`). A pending
+  call is not a column: it is an assistant message whose calls no tool row
+  answers yet, so the pause survives a reload and a second tab. One turn runs
+  at a time per conversation, which is also what makes an approval single-use.
+  Call ids are made unique across the conversation before they are stored: a
+  provider that sends none would otherwise give every round's first call the
+  same id, and an approval on an old card would run the new call.
+- **Conversations are local rows** (`chat_conversations`, `chat_messages`),
+  never synced: nothing under `lib/hartask/sync` lists them. What the chat
+  changed on the board did sync, through the same tools and events as anyone
+  else's change, signed `chat`.
+- **The key** is a secret like the sync token, scrubbed from every error
+  message, forgotten when the provider or URL changes without a new one, and a
+  provider's own variable is only sent to that provider's host. The route
+  applies the same gate as the rest of the app (see Security, below) and on top
+  of it refuses any body not declared as JSON, including one with no type.
+- **New MCP read tools** came with it, because exploring the project needed
+  them and every MCP client benefits: `hartask_list_prompts` (every status, not
+  only the queue), `hartask_list_handoffs`, and `category`, `include_archived`
+  and `compact` on `hartask_list_tasks`. The briefing now carries the shared
+  context index that `hartask_get_context_doc` had always said it did.
+
+Known gaps of the chat:
+
+- **Not verified against a real provider in the change that added it.** It
+  ran end to end — browser, route, stream, approvals, tools, database — against
+  a local mock that speaks the protocol, and every quirk above has a test, but
+  no request went to a hosted model. The first real conversation with each
+  provider is the remaining check.
+- **`PATCH /api/settings` used to answer with the raw config**, sync token
+  included, while `GET` redacted it. Found while adding the chat's key, and
+  fixed for both secrets.
+- **Reasoning is never sent back.** Fine for every preset as configured, but a
+  model on OpenRouter that reasons by default and is not DeepSeek may refuse a
+  turn after a tool call without its `reasoning_details`. Choose another model,
+  or add the passthrough.
+- **Some writes are not attributed.** `hartask_add_note` records no author,
+  `hartask_write_project_context` records no event and `hartask_create_prompt`
+  neither, so a change the chat made through them looks like anyone's.
+- **Agent roles are out of reach.** `hartask_get_context_doc` reads documents,
+  not the roles on `/agents`.
+- **A local model that writes a tool call as text** (LM Studio without native
+  tool support) is shown as text; nothing detects it.
+
 ## Known gaps in the current layer
 
 - The scanner only looks at project scope. User-level skills and agents, under
@@ -115,8 +190,9 @@ emptied itself is distinguishable from one someone cleared by hand.
   should be something the user turns on rather than a default.
 - There is no filesystem watcher, so the harness is what the last scan found.
 
-- The repository layer is covered by `npm test`; the API routes and the UI are
-  not. Both were verified by hand against a running server, which is weaker.
+- The repository layer and the MCP tools are covered by `npm test`, and the
+  chat's two routes are; the other API routes and the UI are not. Those were
+  verified by hand against a running server, which is weaker.
 - Notes are not events. Adding a note does not record a `task_events` row, so
   the timeline shows what happened to a task, not what was written about it.
   The detail view lists both, side by side.
@@ -136,6 +212,75 @@ emptied itself is distinguishable from one someone cleared by hand.
   CLI would remove that dependency for much less work than MCP, and does not
   break the "never touch the database directly" rule, because the CLI is
   Hartask.
+
+## Security
+
+Hartask has no accounts, by design: whoever reaches the port is the person at
+the keyboard. Three things made that deal weaker than it sounds, and the chat
+review found all three, because the chat is the first feature that spends
+someone's money and sends the board to a third party.
+
+- **It listens on this machine only.** Next listens on every interface unless
+  told otherwise, so anyone on the same network could read and change the
+  board — and, with the chat, spend its key. `scripts/serve.mjs` now passes
+  `-H` with `host` from the config (`HARTASK_HOST`), `127.0.0.1` by default.
+  `0.0.0.0` opens it to the network for whoever chooses that; it is read-only on
+  `/settings`, because the page the network would reach is not where to decide
+  it. The launcher's resolution lives in `scripts/listen.mjs` and is tested.
+- **One gate in front of every request** (`middleware.ts`, rules in
+  `lib/hartask/guard.ts`, Node runtime so it can read the config):
+  - Every request, reads included, must name this machine in `Host`:
+    localhost, `*.localhost`, a bare IP address, or a name in `allowedHosts`
+    (`HARTASK_ALLOWED_HOSTS`). That is what stops DNS rebinding, where a page
+    on another domain points that domain at 127.0.0.1 and becomes same-origin
+    with itself — Origin checks pass it, and it could read the whole board. A
+    bare IP is safe to allow because a rebinding needs a domain.
+  - A write from a browser must come from Hartask's own pages: a
+    `Sec-Fetch-Site` of another site, or an `Origin` that is not this host
+    (`null` included), is refused. Before, every POST route, `/mcp` included,
+    parsed a `text/plain` body as JSON, so any page the person visited could
+    write the board — queue a READY prompt for a coding agent, for one.
+  - A write to `/api/*` or `/mcp` that carries a body must declare it as JSON,
+    and one that declares another type is refused even without a body. A write
+    with neither passes: `curl -X POST /api/harness`. A browser can send a body
+    with no type at all (an untyped Blob), so against another site the rule
+    above is what holds and this one is a second layer. Encoded paths
+    (`/%61pi/...`) are judged as the path they route to.
+  - Behind a proxy that rewrites `Host` to its upstream (nginx's default), the
+    Origin is also compared with `X-Forwarded-Host`, as Next does for its own
+    server actions — as long as that name is one Hartask answers to.
+  - A sync peer's `POST /api/sync` with an `Authorization` header skips the
+    host rule: it arrives under the serving instance's public name and the
+    route checks the secret itself. A browser cannot add that header to a
+    cross-site request without a preflight, which this server never answers.
+  - Programs that are not browsers send none of these headers and pass as
+    before. They could forge them all; what keeps them out is the loopback
+    default.
+- **A Content-Security-Policy** (`next.config.mjs`): images and requests only
+  to the app itself, no framing, forms only to itself. Text on the board — a
+  task, a document, a chat answer — can no longer make the browser send the
+  board elsewhere; Mermaid fetches an image node's URL while drawing whatever
+  its security level, which was the concrete way (seen blocked in a browser).
+  Scripts and styles stay `'unsafe-inline'` because Next writes inline scripts;
+  development adds `'unsafe-eval'` and the HMR socket.
+- **The launcher reads the `.env` files.** `scripts/serve.mjs` loads `.env.local`
+  and the rest the way Next does before deciding the address, so `HARTASK_HOST`
+  there means what `/settings` says it means; the child still gets the
+  untouched environment and loads them itself.
+
+Known gaps:
+
+- A program on the same network can forge every header, so the gate is not
+  access control for an instance that listens on `0.0.0.0`. An instance
+  reachable from the internet still needs authentication in front of it
+  (`docs/SYNC.md`).
+- `allowedHosts` and `host` are read at boot. The middleware keeps its own copy
+  of the config, which saving `/settings` does not refresh.
+- `script-src` keeps `'unsafe-inline'`, so the CSP does not stop an inline
+  script injected into a page. A per-request nonce would close it: the
+  middleware already runs on every page and the pages are dynamic, so what
+  remains is moving the policy from `next.config.mjs` into the middleware and
+  putting the nonce on each request's header.
 
 ## Sync
 

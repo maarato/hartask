@@ -823,6 +823,16 @@ MCP is served at `/mcp`, with `/api/mcp` mounting the same server, both on the s
 
 The project should continue to avoid requiring a second port unless a future feature makes it unavoidable.
 
+The server listens on `127.0.0.1` unless `host` in `hartask.config.json` or
+`HARTASK_HOST` says otherwise. Hartask has no accounts, so whoever reaches the
+port can read and change the board; listening on the network is a choice
+(`0.0.0.0`), not a default. In front of every request a middleware checks that
+the `Host` names this machine — which is what stops a page that rebinds its own
+domain to 127.0.0.1 — and that a browser's write comes from Hartask's own pages,
+and the pages carry a Content-Security-Policy that keeps text on the board from
+making the browser send the board anywhere. The details are under Security in
+`docs/NEXT-STEPS.md`.
+
 ---
 
 # Intended architecture
@@ -880,6 +890,7 @@ Hartask Web UI
 hartask/
 ├── app/
 │   ├── api/
+│   │   ├── chat/
 │   │   ├── context/
 │   │   ├── handoff/
 │   │   ├── harness/
@@ -887,6 +898,7 @@ hartask/
 │   │   ├── mcp/
 │   │   ├── prompts/
 │   │   └── tasks/
+│   ├── chat/
 │   ├── harness/
 │   ├── summary/
 │   ├── prompts/
@@ -897,6 +909,8 @@ hartask/
 │   ├── layout.tsx
 │   └── page.tsx
 ├── components/
+│   ├── chat.tsx
+│   ├── mermaid.tsx
 │   └── nav.tsx
 ├── data/
 ├── docs/
@@ -916,14 +930,24 @@ hartask/
 │   │   ├── client.ts
 │   │   └── schema.sql
 │   ├── hartask/
+│   │   ├── chat/
+│   │   │   ├── limits.ts
+│   │   │   ├── loop.ts
+│   │   │   ├── presets.ts
+│   │   │   ├── provider.ts
+│   │   │   ├── settings.ts
+│   │   │   ├── tools.ts
+│   │   │   └── view.ts
 │   │   ├── harness/
 │   │   │   └── scanner.ts
 │   │   ├── repositories/
+│   │   │   ├── chat.ts
 │   │   │   ├── handoff.ts
 │   │   │   ├── projects.ts
 │   │   │   └── tasks.ts
 │   │   ├── config.ts
 │   │   ├── contract.ts
+│   │   ├── guard.ts
 │   │   └── types.ts
 │   └── mcp/
 │       └── tools.ts
@@ -931,7 +955,9 @@ hartask/
 │   ├── dev/
 │   │   └── load-roadmap.mjs
 │   ├── init-db.mjs
-│   └── seed.mjs
+│   ├── listen.mjs
+│   ├── seed.mjs
+│   └── serve.mjs
 ├── tests/
 │   ├── handoff.repository.test.ts
 │   ├── onboarding.test.ts
@@ -941,6 +967,7 @@ hartask/
 │   └── tasks.repository.test.ts
 ├── AGENTS.bootstrap.example.md
 ├── hartask.config.example.json
+├── middleware.ts
 ├── next.config.mjs
 ├── package.json
 └── README.md
@@ -995,9 +1022,10 @@ Working end to end:
 - settings page at `/settings` writing that file, saying when an environment
   variable is overriding a value, plus `GET/PATCH /api/settings`. Everything
   there takes effect immediately except the port, which is chosen before the
-  server starts and says so. The sync token is never read back —
-  not by the page, not by the API, and not through the override notice: every
-  path answers `configurado` or `sin configurar`;
+  server starts and says so. The sync token and the chat's key are never read
+  back — not by the page, not by the API, and not through the override notice:
+  every path answers `configurado` or `sin configurar`. `PATCH /api/settings`
+  refuses the chat's settings, which only a person changes, on the page;
 - task repository: list, hierarchy tree, get, create, update, status
   transitions, notes and events;
 - project repository (single project row, created on first run);
@@ -1032,7 +1060,7 @@ Working end to end:
   across the project;
 - `GET/POST /api/tasks` and `GET/PATCH /api/tasks/[id]` (accepts `TASK-001` or a
   numeric id) with request validation;
-- MCP over Streamable HTTP at `/mcp`: 20 semantic tools over the repositories
+- MCP over Streamable HTTP at `/mcp`: 22 semantic tools over the repositories
   and ten `hartask://` resources, one of them a template that lists the shared
   contexts it can serve. What the discovery response advertises is checked
   against what the server actually registers, in both directions, so an agent is
@@ -1091,7 +1119,25 @@ Working end to end:
 - first-run onboarding: `GET /api/context` returns set-up instructions while
   the project has no tasks and no handoff, so an agent adopting Hartask
   discovers `docs/FIRST-RUN.md` through the call it was already making;
-- 83 tests on vitest, each file against its own temporary database and config
+- a gate in front of every request (`middleware.ts`, `lib/hartask/guard.ts`):
+  the `Host` must be localhost, an IP address or a name listed in
+  `HARTASK_ALLOWED_HOSTS`, which stops DNS rebinding; a write from a browser
+  must come from Hartask's own pages; a body sent to the API must be JSON. A
+  sync peer carrying the shared secret is the one exception. The server listens
+  on `127.0.0.1` by default (`HARTASK_HOST`), and the pages send a
+  Content-Security-Policy that allows images and requests only to the app;
+- a chat tab at `/chat`: a person talks to a model from OpenRouter, Groq,
+  DeepSeek, Qwen, OpenAI, Mistral, Gemini, Ollama, LM Studio or any
+  OpenAI-compatible API, and the model explores and manages the board through
+  the same MCP tools an agent gets, in process. Off until a provider is chosen
+  on `/settings`; what the model reads is sent to that provider, and Ollama or
+  LM Studio keep it on this machine. Every write waits for approval unless the
+  person chose otherwise, and the Project Context, checkpoints, documents and
+  prompts always do, because every later agent reads them. It never syncs,
+  never claims queued prompts, and queues new ones only as drafts.
+  Conversations are local rows that never sync. The decisions and the gaps are
+  in `docs/NEXT-STEPS.md`;
+- 381 tests on vitest, each file against its own temporary database and config
   file; the libSQL adapter is exercised through a `file:` URL, which is the
   same code path Turso takes.
 
@@ -1123,7 +1169,12 @@ Hartask V1 should **not** initially add:
 - Redis;
 - PostgreSQL;
 - vector databases/RAG;
-- embedded LLM providers;
+- an embedded LLM as the orchestrator. The chat tab is the one place a model
+  runs inside Hartask, and it was let in on terms that keep this line true: it
+  is off until a person picks a provider, it acts only through Hartask's own
+  semantic tools, it reads no code and runs nothing, every write waits for
+  approval by default, and the prompts it queues are drafts a person promotes.
+  It is a way for a human to talk to the board, not an agent that does the work;
 - autonomous code editing;
 - automatic git push;
 - a heavy workflow/orchestration engine.

@@ -10,6 +10,8 @@ import type { PromptStatus } from '@/lib/hartask/types';
 export function resetDb(): void {
   const db = getDb();
   db.exec(`
+    DELETE FROM chat_messages;
+    DELETE FROM chat_conversations;
     DELETE FROM task_events;
     DELETE FROM task_notes;
     DELETE FROM prompt_runs;

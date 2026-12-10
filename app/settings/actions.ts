@@ -1,7 +1,10 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { headers } from 'next/headers';
+import { requestRefusal } from '@/lib/hartask/guard';
 import { renameProject } from '@/lib/hartask/repositories/projects';
+import { isChatWriteMode, loadConfig } from '@/lib/hartask/config';
 import { saveSettings } from '@/lib/hartask/settings';
 import { autoArchiveIfEnabled } from '@/lib/hartask/auto-archive';
 import { runSync } from '@/lib/hartask/sync/run';
@@ -75,4 +78,34 @@ export async function syncNowAction(): Promise<void> {
   revalidatePath('/settings');
   revalidatePath('/summary');
   revalidatePath('/tasks');
+}
+
+/**
+ * The chat card is its own form, so saving it never touches the rest of the
+ * settings and the rest never touches the key.
+ */
+export async function saveChatSettingsAction(formData: FormData): Promise<void> {
+  // Where the key is sent is decided here. The middleware already refuses a
+  // page that rebinds its domain to this machine; this form checks again,
+  // because pointing the key at another server is the worst thing it can do.
+  const refusal = requestRefusal(
+    { method: 'POST', pathname: '/settings', headers: await headers() },
+    loadConfig().allowedHosts
+  );
+  if (refusal) throw new Error(refusal.error);
+
+  const writes = text(formData, 'chatWrites');
+
+  saveSettings({
+    chatProvider: text(formData, 'chatProvider') ?? '',
+    chatBaseUrl: text(formData, 'chatBaseUrl') ?? '',
+    chatModel: text(formData, 'chatModel') ?? '',
+    // Empty keeps the stored key, exactly like the sync token.
+    chatApiKey: text(formData, 'chatApiKey') ?? undefined,
+    clearChatApiKey: formData.has('clearChatApiKey'),
+    chatWrites: isChatWriteMode(writes) ? writes : undefined
+  });
+
+  revalidatePath('/settings');
+  revalidatePath('/chat');
 }

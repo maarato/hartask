@@ -182,3 +182,41 @@ CREATE TABLE IF NOT EXISTS shared_contexts (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- The chat tab: someone talking to a model about this board. Local only, on
+-- purpose. A conversation is one person exploring, not project state, and
+-- nothing under lib/hartask/sync lists these tables — so they carry no uuid,
+-- origin or lamport, and they never leave this machine. What the chat changed
+-- on the board did: those writes went through the same tools as any agent's,
+-- and their events are what syncs.
+CREATE TABLE IF NOT EXISTS chat_conversations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- One row per message in the provider's own shape, so a conversation can be
+-- sent back to the model exactly as it happened. A tool call waiting for the
+-- user's approval is not a column: it is an assistant row whose calls have no
+-- tool row answering them yet.
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  conversation_id INTEGER NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK(role IN ('user','assistant','tool')),
+  content TEXT,
+  -- Assistant rows: what the model reasoned, kept for the record. It is never
+  -- sent back: the presets that would need it have reasoning turned off.
+  reasoning TEXT,
+  -- Assistant rows: the calls as [{ id, name, arguments }].
+  tool_calls_json TEXT,
+  -- Tool rows: the call this answers, and how it ended.
+  tool_call_id TEXT,
+  tool_name TEXT,
+  tool_status TEXT CHECK(tool_status IS NULL OR tool_status IN ('ok','error','declined')),
+  -- Assistant rows: which model answered, since the setting can change mid-conversation.
+  model TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_conversation ON chat_messages(conversation_id, id);
