@@ -470,9 +470,80 @@ button.mini { padding:3px 9px; font-size:12px; border-radius:7px; }
 .margen-bajo { color:#f0c274; }
 .badge.precio { border-color:#8a5cd6; color:#c5a8f5; }
 
-/* Insumos: marca y uso */
-.insumo-card { padding:10px 12px; gap:8px; }
-.insumo-card .insumo { padding:0; }
+/* Insumos: tarjetas chicas (foto, nombre y stock) que se abren a lo ancho con todo lo demás. */
+.insumos-filtro { display:flex; flex-direction:column; gap:10px; }
+.insumos-filtro input[type="search"] { width:100%; }
+/* One row that slides sideways on a phone instead of three rows of chips. */
+.insumos-filtro .segmentos { flex-wrap:nowrap; overflow-x:auto; padding-bottom:2px; scrollbar-width:none; }
+.insumos-filtro .segmento span { white-space:nowrap; }
+.insumos-grupo { gap:10px; }
+.insumos-grupo-titulo { margin:6px 0 0; font-size:17px; }
+.insumos-grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr)); align-items:start; }
+[data-insumo][hidden], [data-grupo][hidden] { display:none !important; }
+.insumo-card { padding:0; transition:border-color .12s ease; scroll-margin-top:12px; }
+.insumo-card:hover { border-color:#3b4350; }
+.insumo-card[open] { grid-column:1 / -1; border-color:#3d6be0; }
+.insumo-sum { display:flex; align-items:center; gap:12px; padding:10px 12px; list-style:none; }
+.insumo-sum::-webkit-details-marker { display:none; }
+.insumo-mini {
+  flex:0 0 52px; width:52px; height:52px; border-radius:10px; overflow:hidden;
+  background:#0e1216; border:1px solid #232a33; display:flex; align-items:center; justify-content:center; font-size:24px;
+}
+.insumo-mini img { width:100%; height:100%; object-fit:cover; display:block; }
+.insumo-titulo { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.insumo-nombre { font-weight:600; line-height:1.3; overflow-wrap:anywhere; }
+.insumo-extra { display:flex; gap:8px; flex-wrap:wrap; }
+.falta-precio { color:#f0c274; }
+.insumo-stock { flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; line-height:1.15; color:#9dbaff; text-align:right; }
+.insumo-stock strong { font-size:18px; }
+.insumo-stock span { font-size:12px; color:#9aa4b2; }
+.insumo-stock.bajo, .insumo-stock.bajo strong { color:#f0c274; }
+.insumo-stock.vacio { color:#6b7480; font-size:12px; }
+.insumo-stock.sin-stock-aplica { color:#9aa4b2; font-size:12px; max-width:90px; }
+.insumo-cuerpo {
+  display:grid; gap:16px 22px; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));
+  padding:12px; border-top:1px solid #1e242c;
+}
+.insumo-bloque { display:flex; flex-direction:column; gap:10px; min-width:0; }
+.insumo-h { margin:0; font-size:14px; color:#c3cad4; }
+.insumo-resumen { flex-direction:row; flex-wrap:wrap; align-items:flex-start; gap:12px 16px; }
+.insumo-foto { display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
+.insumo-foto-grande {
+  display:flex; width:132px; height:132px; border-radius:12px; overflow:hidden; cursor:pointer;
+  background:#0e1216; border:1px dashed #3b4350; align-items:center; justify-content:center;
+}
+.insumo-foto-grande img { width:100%; height:100%; object-fit:cover; }
+.insumo-foto-grande input { display:none; }
+.insumo-foto-vacia { font-size:44px; opacity:.7; }
+.insumo-foto { max-width:220px; }
+/* A phone has no Ctrl+V: the hint is for the PC. */
+@media (hover: none) { .insumo-foto-ayuda { display:none; } }
+.insumo-datos { flex:1 1 180px; min-width:0; margin:0; display:flex; flex-direction:column; gap:8px; }
+.insumo-datos > div { display:flex; flex-direction:column; gap:2px; }
+.insumo-datos dt { font-size:12px; color:#9aa4b2; }
+.insumo-datos dd { margin:0; display:flex; flex-wrap:wrap; gap:2px 12px; overflow-wrap:anywhere; }
+.insumo-notas { flex:1 1 100%; margin:0; color:#c3cad4; line-height:1.45; overflow-wrap:anywhere; }
+.insumo-form textarea { width:100%; }
+.medidas { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; }
+.medida { padding:8px 0; border-bottom:1px solid #1e242c; }
+.medida:first-child { padding-top:0; }
+.medida-linea { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; }
+.medida-nombre { color:#c3cad4; min-width:96px; }
+.medida-disenar { color:#82dcb2; }
+.medida-nota { margin:4px 0 0; line-height:1.4; }
+.medida-editar summary, .medida-nueva summary { padding:4px 0; width:max-content; }
+.medida-nueva summary { color:#9dbaff; }
+.badge[data-fuente="Probado"] { border-color:#2f9e6b; color:#82dcb2; }
+.badge[data-fuente="Medido"] { border-color:#3d6be0; color:#9dbaff; }
+.badge[data-fuente="Nominal"] { border-style:dashed; color:#8b93a1; }
+.medida-form { display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:8px; margin-top:6px; align-items:end; }
+.medida-campo { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.medida-campo > span { font-size:12px; color:#9aa4b2; }
+.medida-campo input, .medida-campo select { width:100%; min-width:0; }
+.medida-campo.ancho { grid-column:span 2; }
+.medida-campo.todo { grid-column:1 / -1; }
+.medida-guardar { justify-self:start; }
+.borrar-medida { border-color:#5c2d2a; color:#f2938c; }
 .uso summary { padding:2px 0; }
 .uso-resumen { color:#c3cad4; }
 .uso-cuerpo {

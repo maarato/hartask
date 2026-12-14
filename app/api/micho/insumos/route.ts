@@ -1,6 +1,16 @@
 import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
-import { actualizarInsumo, crearInsumo, listarInsumos, nombreInsumo, type DatosInsumo } from '@/lib/micho/costos';
+import { actualizarInsumo, crearInsumo, listarInsumos, nombreInsumo, type DatosInsumo, type Insumo } from '@/lib/micho/costos';
+import {
+  aplicarMedidas,
+  ErrorInsumo,
+  fijarFoto,
+  medidasPorInsumo,
+  productosPorInsumo,
+  stockPorInsumo,
+  urlFotoInsumo,
+  type EntradaMedida
+} from '@/lib/micho/insumos';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,11 +28,47 @@ type Entrada = {
   /** What one unit really costs when it is less than `precio` (shown beside it); null: the same. */
   precio_real?: number | null;
   notas?: string | null;
+  /**
+   * Measures by name, each with the clearance the printed part needs:
+   * {nombre: "Diámetro", valor: 12, holgura: -0.1, fuente: "Probado", nota}. Only
+   * what is sent changes; {nombre, borrar: true} removes one.
+   */
+  medidas?: EntradaMedida[];
+  /** A project-relative image already on disk to link as its photo; null unlinks it. */
+  foto?: string | null;
 };
 
-/** Every supply with its per-unit price, for an agent to cost a product with. */
-export async function GET() {
-  return NextResponse.json({ items: listarInsumos() });
+function sinAcentos(s: string): string {
+  return s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+}
+
+/** A supply with everything a design or a costing needs: measures, photo, stock and the products that use it. */
+function completos(insumos: Insumo[]) {
+  const medidas = medidasPorInsumo();
+  const stock = stockPorInsumo();
+  const productos = productosPorInsumo();
+  return insumos.map((i) => ({
+    ...i,
+    foto_url: urlFotoInsumo(i),
+    medidas: medidas.get(i.id) ?? [],
+    stock: stock.get(i.id) ?? null,
+    productos: productos.get(i.id) ?? []
+  }));
+}
+
+/**
+ * Every supply with its per-unit price, measures (with the clearance to design
+ * with), photo, stock and products. ?q=imán filters by name or brand (accents
+ * do not matter), ?tipo=Componente by type.
+ */
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const q = sinAcentos(params.get('q')?.trim() ?? '');
+  const tipo = sinAcentos(params.get('tipo')?.trim() ?? '');
+  const items = listarInsumos().filter(
+    (i) => (!q || sinAcentos(nombreInsumo(i)).includes(q)) && (!tipo || sinAcentos(i.tipo) === tipo)
+  );
+  return NextResponse.json({ items: completos(items) });
 }
 
 /**
@@ -66,18 +112,29 @@ export async function POST(request: Request) {
       ...precio
     };
     if (!datos.unidad) return NextResponse.json({ error: `${nombre}: falta \`unidad\``, cambios }, { status: 400 });
+    let id = actual?.id;
     try {
       if (actual) actualizarInsumo(actual.id, datos);
-      else crearInsumo(datos);
+      else id = crearInsumo(datos).id;
     } catch (err) {
       return NextResponse.json({ error: `${nombre}: ${(err as Error).message}`, cambios }, { status: 409 });
     }
     cambios.push(`${actual ? 'actualizado' : 'creado'}: ${nombreInsumo({ nombre: datos.nombre, marca: datos.marca ?? '' })}`);
+    try {
+      if (e.foto !== undefined) {
+        fijarFoto(id!, e.foto);
+        cambios.push(e.foto ? `foto: ${e.foto}` : 'sin foto');
+      }
+      if (Array.isArray(e.medidas)) cambios.push(...aplicarMedidas(id!, e.medidas));
+    } catch (err) {
+      const status = err instanceof ErrorInsumo ? 400 : 500;
+      return NextResponse.json({ error: `${nombre}: ${(err as Error).message}`, cambios }, { status });
+    }
   }
 
   revalidatePath('/insumos');
   revalidatePath('/productos/[slug]', 'page');
   revalidatePath('/calculadora');
   revalidatePath('/stock');
-  return NextResponse.json({ cambios, items: listarInsumos() });
+  return NextResponse.json({ cambios, items: completos(listarInsumos()) });
 }

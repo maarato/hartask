@@ -35,6 +35,7 @@ export function resetDb(): void {
     DELETE FROM micho_stock_materiales;
     DELETE FROM micho_stock_productos;
     DELETE FROM micho_producto_insumos;
+    DELETE FROM micho_insumo_medidas;
     DELETE FROM micho_insumos;
     DELETE FROM task_events;
     DELETE FROM task_notes;

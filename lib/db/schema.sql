@@ -219,8 +219,34 @@ CREATE TABLE IF NOT EXISTS micho_insumos (
   -- precios de venta salen del de negocio. NULL: el mismo precio.
   precio_real REAL,
   notas TEXT,
+  -- Foto del insumo, ruta dentro del proyecto (Taller/Insumos/Fotos/...).  NULL: sin foto.
+  foto TEXT,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(nombre, marca)
+);
+
+-- Micho Store: medidas de un insumo (imán, socket, palo, interruptor...) y la
+-- holgura que lleva la pieza impresa que lo recibe, para diseñar sin adivinar.
+CREATE TABLE IF NOT EXISTS micho_insumo_medidas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  insumo_id INTEGER NOT NULL REFERENCES micho_insumos(id) ON DELETE CASCADE,
+  -- "Diámetro", "Alto", "Agujero (largo)"...
+  nombre TEXT NOT NULL COLLATE NOCASE,
+  valor REAL NOT NULL,
+  -- Cuando varía de pieza a pieza (palos de 20.8 a 21.5): valor es lo menos y
+  -- valor_max lo más. NULL: mide siempre lo mismo.
+  valor_max REAL,
+  unidad TEXT NOT NULL DEFAULT 'mm',
+  -- Lo que se suma a la medida para dibujar la pieza impresa que lo recibe:
+  -- -0.1 = hueco de 11.9 para un imán de 12 (a presión). Positiva se cuenta
+  -- desde valor_max (que pase lo más grueso), negativa desde valor. NULL: no se sabe.
+  holgura REAL,
+  -- Nominal (lo que dice el vendedor), Medido (calibrador) o Probado (probeta o pieza impresa).
+  fuente TEXT NOT NULL DEFAULT 'Nominal',
+  nota TEXT,
+  orden INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(insumo_id, nombre)
 );
 
 CREATE TABLE IF NOT EXISTS micho_producto_insumos (

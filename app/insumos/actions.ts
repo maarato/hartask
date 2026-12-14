@@ -11,6 +11,7 @@ import {
   guardarUso,
   type DatosInsumo
 } from '@/lib/micho/costos';
+import { borrarMedida, guardarMedida, leerHolgura, leerMide } from '@/lib/micho/insumos';
 
 function text(formData: FormData, field: string): string | null {
   const value = formData.get(field);
@@ -109,4 +110,38 @@ export async function borrarPuntoTempAction(formData: FormData): Promise<void> {
   const id = Number(text(formData, 'punto_id'));
   if (id) borrarPuntoTemp(id);
   refrescar();
+}
+
+/**
+ * A measure of a supply: "Diámetro" 12 mm with −0.1 of clearance. "Mide" takes
+ * a range too ("20.8-21.5"); a blank clearance means it is not known yet.
+ * Typing mistakes are left as they were, like every other form here.
+ */
+export async function guardarMedidaAction(formData: FormData): Promise<void> {
+  const id = Number(text(formData, 'id'));
+  const mide = leerMide(text(formData, 'mide'));
+  const holgura = leerHolgura(text(formData, 'holgura'));
+  const nombre = text(formData, 'nombre');
+  if (!id || !mide || !nombre || holgura === null) return;
+  try {
+    guardarMedida(id, {
+      id: Number(text(formData, 'medida_id')) || null,
+      nombre,
+      valor: mide.valor,
+      valorMax: mide.valorMax,
+      unidad: text(formData, 'unidad'),
+      holgura: holgura ?? null,
+      fuente: text(formData, 'fuente'),
+      nota: text(formData, 'nota')
+    });
+  } catch {
+    // Renamed onto a measure it already has: left as it was.
+  }
+  revalidatePath('/insumos');
+}
+
+export async function borrarMedidaAction(formData: FormData): Promise<void> {
+  const id = Number(text(formData, 'medida_id'));
+  if (id) borrarMedida(id);
+  revalidatePath('/insumos');
 }

@@ -44,6 +44,8 @@ export type Insumo = {
    */
   precio_real: number | null;
   notas: string | null;
+  /** Project-relative path of its photo (Taller/Insumos/Fotos/...); null without one. */
+  foto: string | null;
   updated_at: string;
 };
 
