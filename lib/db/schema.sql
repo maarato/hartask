@@ -363,6 +363,29 @@ CREATE TABLE IF NOT EXISTS micho_carrete_movs (
 CREATE INDEX IF NOT EXISTS idx_micho_carrete_movs_maquina ON micho_carrete_movs(maquina_id, id);
 CREATE INDEX IF NOT EXISTS idx_micho_carrete_movs_trabajo ON micho_carrete_movs(trabajo_id);
 
+-- Anaqueles del taller con los filamentos abiertos que se usan ahora mismo (no el
+-- stock de carretes nuevos). Cada filamento lleva color, material y lo que le
+-- queda en % aproximado, sin pesarlo. Quitarlo (se acabó o se fue a una
+-- máquina) borra su fila.
+CREATE TABLE IF NOT EXISTS micho_anaqueles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  nota TEXT,
+  orden INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS micho_anaquel_filamentos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  anaquel_id INTEGER NOT NULL REFERENCES micho_anaqueles(id) ON DELETE CASCADE,
+  color TEXT NOT NULL,
+  material TEXT NOT NULL,
+  porcentaje INTEGER NOT NULL DEFAULT 100 CHECK(porcentaje BETWEEN 0 AND 100),
+  nota TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_micho_anaquel_filamentos ON micho_anaquel_filamentos(anaquel_id);
+
 -- Micho Store: canales de venta con lo que cobran, y el precio de cada
 -- producto en cada canal. NULL = todavía no se sabe.
 CREATE TABLE IF NOT EXISTS micho_canales (

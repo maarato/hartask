@@ -36,6 +36,15 @@ import {
   terminarCarrete
 } from '@/lib/micho/carretes';
 import { VarianteFaltante } from '@/lib/micho/stock';
+import {
+  actualizarAnaquel,
+  agregarFilamento,
+  cambiarFilamento,
+  crearAnaquel,
+  ErrorAnaquel,
+  esOrdenAnaquel,
+  quitarFilamento
+} from '@/lib/micho/anaqueles';
 
 function text(formData: FormData, field: string): string | null {
   const value = formData.get(field);
@@ -305,6 +314,73 @@ export async function carreteRepisaAction(formData: FormData): Promise<void> {
     throw e;
   }
   refrescar();
+}
+
+// ---------------------------------------------------------------------------
+// Anaqueles de filamento (los abiertos que se usan ahora)
+// ---------------------------------------------------------------------------
+
+/** Back to the shelves panel with the message, keeping the order it was sorted in. */
+function avisoAnaquel(formData: FormData, mensaje: string): never {
+  const orden = text(formData, 'orden');
+  const params = new URLSearchParams({ aviso_anaquel: mensaje });
+  if (esOrdenAnaquel(orden)) params.set('orden', orden);
+  redirect(`/maquinas?${params}#anaqueles`);
+}
+
+async function enAnaquel(formData: FormData, hacer: () => void): Promise<void> {
+  try {
+    hacer();
+  } catch (e) {
+    if (e instanceof ErrorAnaquel) avisoAnaquel(formData, e.message);
+    throw e;
+  }
+  revalidatePath('/maquinas');
+}
+
+export async function agregarFilamentoAnaquelAction(formData: FormData): Promise<void> {
+  await enAnaquel(formData, () =>
+    agregarFilamento({
+      anaquelId: entero(formData, 'anaquel_id') ?? 0,
+      color: text(formData, 'color') ?? '',
+      material: text(formData, 'material') ?? '',
+      porcentaje: text(formData, 'porcentaje') ?? '',
+      nota: text(formData, 'nota')
+    })
+  );
+}
+
+/** The share left from the quick picker, or everything from "Editar". */
+export async function cambiarFilamentoAnaquelAction(formData: FormData): Promise<void> {
+  const id = entero(formData, 'id');
+  if (!id) return;
+  await enAnaquel(formData, () => {
+    if (text(formData, 'accion') === 'quitar') {
+      quitarFilamento(id);
+      return;
+    }
+    const editar = text(formData, 'accion') === 'editar';
+    cambiarFilamento(id, {
+      porcentaje: text(formData, 'porcentaje') ?? undefined,
+      ...(editar
+        ? {
+            color: text(formData, 'color') ?? '',
+            material: text(formData, 'material') ?? '',
+            anaquelId: entero(formData, 'anaquel_id') ?? undefined,
+            nota: text(formData, 'nota')
+          }
+        : {})
+    });
+  });
+}
+
+/** A new shelf, or a shelf's name and note ("Falta ponerlo"). */
+export async function anaquelAction(formData: FormData): Promise<void> {
+  const id = entero(formData, 'id');
+  await enAnaquel(formData, () => {
+    if (id) actualizarAnaquel(id, { nombre: text(formData, 'nombre') ?? '', nota: text(formData, 'nota') });
+    else crearAnaquel(text(formData, 'nombre') ?? '', text(formData, 'nota'));
+  });
 }
 
 export async function guardarInfoMaquinaAction(formData: FormData): Promise<void> {

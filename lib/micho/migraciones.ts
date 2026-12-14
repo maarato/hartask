@@ -8,6 +8,24 @@ import type Database from 'better-sqlite3';
  */
 export function migrarMicho(db: Database.Database): void {
   insumosUnicoPorMarca(db);
+  anaquelesIniciales(db);
+}
+
+/**
+ * The workshop's two filament shelves, the first time the table exists: one
+ * already up and one still to be put up. Anaqueles are never deleted, so an
+ * empty table only happens before this ran.
+ */
+function anaquelesIniciales(db: Database.Database): void {
+  const existe = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'micho_anaqueles'`).get();
+  if (!existe) return;
+  const { n } = db.prepare(`SELECT COUNT(*) AS n FROM micho_anaqueles`).get() as { n: number };
+  if (n) return;
+  const alta = db.prepare(`INSERT INTO micho_anaqueles (nombre, nota, orden) VALUES (?, ?, ?)`);
+  db.transaction(() => {
+    alta.run('Anaquel 1', null, 1);
+    alta.run('Anaquel 2', 'Falta ponerlo', 2);
+  })();
 }
 
 /**

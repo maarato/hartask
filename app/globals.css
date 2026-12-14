@@ -630,3 +630,28 @@ section[id], article[id] { scroll-margin-top:16px; }
 .repisa-fila .ranura-que { flex:1 1 160px; min-width:0; }
 .repisa-fila .gramos { margin-left:0; }
 .repisa { list-style:none; padding:0; margin:0; gap:8px; }
+
+/* Anaqueles de filamentos: los abiertos que se usan ahora, con su color, material y lo que les queda. */
+.anaqueles { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); }
+.anaquel { border:1px solid #232a33; border-radius:10px; padding:10px 12px; background:#0f1317; gap:8px; }
+.anaquel-head { display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; }
+.anaquel-lista { list-style:none; padding:0; margin:0; }
+.anaquel-grupo { padding:8px 0 2px; border-bottom:1px solid #1e242c; }
+.anaquel-fila { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:6px 0; border-bottom:1px solid #1e242c; }
+.anaquel-fila:last-child { border-bottom:0; }
+.anaquel-que { flex:1 1 100px; min-width:0; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
+.anaquel-nota { overflow-wrap:anywhere; }
+.anaquel-fila .gramos { margin-left:0; }
+.anaquel-fila .gramos-barra { width:44px; }
+.anaquel-pct { margin:0; flex:0 0 auto; }
+.anaquel-pct select { padding:3px 6px; font-size:12px; }
+.anaquel-mas { flex:0 0 auto; }
+.anaquel-mas[open] { flex:1 1 100%; }
+.anaquel-mas summary { padding:2px 0; }
+.anaquel-fila > .anaquel-mas > summary { list-style:none; padding:2px 6px; border-radius:6px; letter-spacing:.1em; }
+.anaquel-fila > .anaquel-mas > summary::-webkit-details-marker { display:none; }
+.anaquel-fila > .anaquel-mas[open] > summary { background:#1b222b; width:max-content; }
+.anaquel-form { margin:0; }
+.anaquel-form input { flex:1 1 110px; }
+.anaquel-form select { flex:0 0 auto; width:auto; }
+.anaquel-form button { flex:0 0 auto; }

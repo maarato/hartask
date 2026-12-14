@@ -1,6 +1,19 @@
 import Link from 'next/link';
+import { AvisoVisible } from '@/components/aviso-visible';
 import { Gramos } from '@/components/carrete';
-import { Color } from '@/components/color';
+import { Color, ListaColores } from '@/components/color';
+import { SelectQueEnvia } from '@/components/select-que-envia';
+import {
+  anaquelesConFilamentos,
+  esOrdenAnaquel,
+  esPocoPorcentaje,
+  type FilamentoAbierto,
+  materialesSugeridos,
+  NOMBRE_ORDEN,
+  ORDENES_ANAQUEL,
+  type OrdenAnaquel,
+  PORCENTAJES
+} from '@/lib/micho/anaqueles';
 import { listarCarretes } from '@/lib/micho/carretes';
 import { listarProductos } from '@/lib/micho/catalogo';
 import { resumenFichas } from '@/lib/micho/fichas';
@@ -13,7 +26,13 @@ import {
   nombreTrabajo,
   TIPOS_MAQUINA
 } from '@/lib/micho/maquinas';
-import { carreteRepisaAction, crearMaquinaAction } from './actions';
+import {
+  agregarFilamentoAnaquelAction,
+  anaquelAction,
+  cambiarFilamentoAnaquelAction,
+  carreteRepisaAction,
+  crearMaquinaAction
+} from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +53,96 @@ const TITULO_TIPO: Record<string, string> = {
   Otra: 'Otras'
 };
 
+/** The share left as a bar, yellow when low; the number is the picker beside it. */
+function BarraPorcentaje({ porcentaje }: { porcentaje: number }) {
+  const estado = porcentaje <= 0 ? 'vacio' : esPocoPorcentaje(porcentaje) ? 'poco' : 'ok';
+  return (
+    <span className="gramos" data-estado={estado} title={`Le queda como ${porcentaje} %`}>
+      <span className="gramos-barra" aria-hidden>
+        <span style={{ width: `${porcentaje}%` }} />
+      </span>
+    </span>
+  );
+}
+
+/** The usual shares, plus the one it has when it was written as another number (from the API). */
+function opcionesPorcentaje(actual?: number) {
+  const lista: number[] = [...PORCENTAJES];
+  if (actual !== undefined && !lista.includes(actual)) lista.push(actual);
+  return lista
+    .sort((a, b) => b - a)
+    .map((p) => (
+      <option key={p} value={p}>
+        {p} %
+      </option>
+    ));
+}
+
+/** One open filament: colour, material, what it has left (changes on pick) and, folded, edit or take off. */
+function FilaAnaquel({
+  f,
+  orden,
+  anaqueles
+}: {
+  f: FilamentoAbierto;
+  orden: OrdenAnaquel;
+  anaqueles: { id: number; nombre: string }[];
+}) {
+  return (
+    <li className="anaquel-fila">
+      <span className="anaquel-que">
+        <Color nombre={f.color} />
+        <span className="muted small anaquel-material">{f.material}</span>
+        {f.nota ? <span className="muted small anaquel-nota">· {f.nota}</span> : null}
+      </span>
+      <BarraPorcentaje porcentaje={f.porcentaje} />
+      <form action={cambiarFilamentoAnaquelAction} className="anaquel-pct">
+        <input type="hidden" name="id" value={f.id} />
+        <input type="hidden" name="orden" value={orden} />
+        <SelectQueEnvia name="porcentaje" defaultValue={String(f.porcentaje)} aria-label={`Cuánto le queda al ${f.color} ${f.material}`}>
+          {opcionesPorcentaje(f.porcentaje)}
+        </SelectQueEnvia>
+      </form>
+      <details className="anaquel-mas">
+        <summary className="small muted" title="Editar o quitar" aria-label="Editar o quitar">
+          ⋯
+        </summary>
+        <div className="stack" style={{ gap: 8, marginTop: 6 }}>
+          <form action={cambiarFilamentoAnaquelAction} className="row form anaquel-form" style={{ marginTop: 0 }}>
+            <input type="hidden" name="id" value={f.id} />
+            <input type="hidden" name="orden" value={orden} />
+            <input type="hidden" name="accion" value="editar" />
+            <input name="color" list="colores" defaultValue={f.color} placeholder="Color" aria-label="Color" required />
+            <input name="material" list="materiales-anaquel" defaultValue={f.material} placeholder="Material" aria-label="Material" required />
+            {anaqueles.length > 1 ? (
+              <select name="anaquel_id" defaultValue={f.anaquel_id} aria-label="Anaquel">
+                {anaqueles.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.nombre}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <input name="nota" defaultValue={f.nota ?? ''} placeholder="Nota (marca…)" aria-label="Nota" />
+            <button type="submit" className="mini">
+              Guardar
+            </button>
+          </form>
+          <form action={cambiarFilamentoAnaquelAction} className="row" style={{ marginTop: 0 }}>
+            <input type="hidden" name="id" value={f.id} />
+            <input type="hidden" name="orden" value={orden} />
+            <input type="hidden" name="accion" value="quitar" />
+            <button type="submit" className="mini">
+              Quitar del anaquel
+            </button>
+            <span className="muted small">se acabó o se cargó en una máquina</span>
+          </form>
+        </div>
+      </details>
+    </li>
+  );
+}
+
 function anclaDe(tipo: string): string {
   return tipo
     .normalize('NFD')
@@ -45,9 +154,22 @@ function anclaDe(tipo: string): string {
 export default async function MaquinasPage({
   searchParams
 }: {
-  searchParams: Promise<{ estado?: string; aviso_filamento?: string }>;
+  searchParams: Promise<{ estado?: string; aviso_filamento?: string; orden?: string; aviso_anaquel?: string }>;
 }) {
-  const { estado, aviso_filamento } = await searchParams;
+  const { estado, aviso_filamento, orden: ordenPedido, aviso_anaquel } = await searchParams;
+  const orden: OrdenAnaquel = esOrdenAnaquel(ordenPedido) ? ordenPedido : 'color';
+  const anaqueles = anaquelesConFilamentos(orden);
+  const abiertos = anaqueles.flatMap((a) => a.filamentos);
+  const conPoco = abiertos.filter((f) => esPocoPorcentaje(f.porcentaje)).length;
+  const materiales = materialesSugeridos();
+  /** The same page sorted another way, keeping the state filter and landing on the shelves. */
+  const hrefOrden = (o: OrdenAnaquel) => {
+    const params = new URLSearchParams();
+    if (estado) params.set('estado', estado);
+    if (o !== 'color') params.set('orden', o);
+    const q = params.toString();
+    return `/maquinas${q ? `?${q}` : ''}#anaqueles`;
+  };
   const repisa = listarCarretes('repisa');
   const maquinas = listarMaquinas();
   const visibles = estado ? maquinas.filter((m) => m.estado === estado) : maquinas;
@@ -96,6 +218,9 @@ export default async function MaquinasPage({
               {TITULO_TIPO[tipo] ?? tipo} ({lista.length})
             </a>
           ))}
+          <a href="#anaqueles" className="chip">
+            Anaqueles ({abiertos.length})
+          </a>
         </nav>
       ) : null}
 
@@ -162,13 +287,113 @@ export default async function MaquinasPage({
       ))}
       {!grupos.length && maquinas.length ? <p className="muted">Ninguna máquina en ese estado.</p> : null}
 
+      <section className="card stack" id="anaqueles">
+        <header className="section-head">
+          <h2>Anaqueles de filamentos</h2>
+          <span className="muted small">
+            {abiertos.length
+              ? `${abiertos.length} ${abiertos.length === 1 ? 'abierto' : 'abiertos'}${conPoco ? ` · ${conPoco} con poco` : ''}`
+              : 'los abiertos que se usan ahora, no los carretes nuevos'}
+          </span>
+        </header>
+        {aviso_anaquel ? <AvisoVisible texto={aviso_anaquel} /> : null}
+        {abiertos.length > 1 ? (
+          <nav className="row filters">
+            <span className="muted small">Ordenar</span>
+            {ORDENES_ANAQUEL.map((o) => (
+              <Link key={o} href={hrefOrden(o)} className={`chip${orden === o ? ' chip-on' : ''}`}>
+                {NOMBRE_ORDEN[o]}
+              </Link>
+            ))}
+          </nav>
+        ) : null}
+
+        <div className="anaqueles">
+          {anaqueles.map((a) => (
+            <article key={a.id} className="anaquel stack">
+              <header className="anaquel-head">
+                <strong>{a.nombre}</strong>
+                <span className="muted small">
+                  {a.filamentos.length
+                    ? `${a.filamentos.length} ${a.filamentos.length === 1 ? 'filamento' : 'filamentos'}`
+                    : 'vacío'}
+                  {a.nota ? ` · ${a.nota}` : ''}
+                </span>
+              </header>
+
+              {a.filamentos.length ? (
+                <ul className="anaquel-lista">
+                  {a.filamentos.map((f, i) => {
+                    const grupo = orden === 'material' && f.material !== a.filamentos[i - 1]?.material;
+                    const cuantos = a.filamentos.filter((x) => x.material === f.material).length;
+                    return [
+                      grupo ? (
+                        <li key={`g-${f.material}`} className="anaquel-grupo muted small">
+                          {f.material} · {cuantos}
+                        </li>
+                      ) : null,
+                      <FilaAnaquel key={f.id} f={f} orden={orden} anaqueles={anaqueles} />
+                    ];
+                  })}
+                </ul>
+              ) : null}
+
+              <form action={agregarFilamentoAnaquelAction} className="row form anaquel-form anaquel-agregar" style={{ marginTop: 0 }}>
+                <input type="hidden" name="anaquel_id" value={a.id} />
+                <input type="hidden" name="orden" value={orden} />
+                <input name="color" list="colores" placeholder="Color" aria-label="Color" required />
+                <input name="material" list="materiales-anaquel" placeholder="Material" aria-label="Material" required />
+                <select name="porcentaje" defaultValue="100" aria-label="Cuánto le queda">
+                  {opcionesPorcentaje()}
+                </select>
+                <button type="submit" className="mini">
+                  Agregar
+                </button>
+              </form>
+
+              <details className="anaquel-mas">
+                <summary className="small muted">Nombre o nota del anaquel</summary>
+                <form action={anaquelAction} className="row form anaquel-form" style={{ marginTop: 6 }}>
+                  <input type="hidden" name="id" value={a.id} />
+                  <input type="hidden" name="orden" value={orden} />
+                  <input name="nombre" defaultValue={a.nombre} aria-label="Nombre del anaquel" required />
+                  <input name="nota" defaultValue={a.nota ?? ''} placeholder="Nota (ej. falta ponerlo)" aria-label="Nota del anaquel" />
+                  <button type="submit" className="mini">
+                    Guardar
+                  </button>
+                </form>
+              </details>
+            </article>
+          ))}
+        </div>
+
+        <details>
+          <summary className="small muted">Agregar otro anaquel</summary>
+          <form action={anaquelAction} className="row form anaquel-form" style={{ marginTop: 6 }}>
+            <input type="hidden" name="orden" value={orden} />
+            <input name="nombre" placeholder={`Anaquel ${anaqueles.length + 1}`} aria-label="Nombre del anaquel" required />
+            <input name="nota" placeholder="Nota (opcional)" aria-label="Nota del anaquel" />
+            <button type="submit" className="mini">
+              Agregar
+            </button>
+          </form>
+        </details>
+
+        <ListaColores />
+        <datalist id="materiales-anaquel">
+          {materiales.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+      </section>
+
       {repisa.length || aviso_filamento ? (
         <section className="card stack" id="repisa">
           <header className="section-head">
             <h2>Carretes en la repisa</h2>
             <span className="muted small">los que se quitaron con filamento; se cargan desde cada máquina</span>
           </header>
-          {aviso_filamento ? <p className="notice small">{aviso_filamento}</p> : null}
+          {aviso_filamento ? <AvisoVisible texto={aviso_filamento} /> : null}
           <ul className="repisa stack">
             {repisa.map((c) => (
               <li key={c.id} className="row repisa-fila" style={{ margin: 0 }}>
