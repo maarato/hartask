@@ -374,6 +374,20 @@ export function reordenar(id: number, direccion: -1 | 1): void {
   })();
 }
 
+/** Changes the description and/or pieces of an open job (null description clears it). */
+export function editarTrabajo(id: number, datos: { descripcion?: string | null; piezas?: number | null }): void {
+  const db = getDb();
+  if (datos.descripcion !== undefined) {
+    db.prepare(`UPDATE micho_cola SET descripcion = ? WHERE id = ? AND estado IN ('En cola','En curso')`).run(
+      datos.descripcion?.trim() || null,
+      id
+    );
+  }
+  if (datos.piezas !== undefined && datos.piezas !== null && Number.isInteger(datos.piezas) && datos.piezas > 0) {
+    db.prepare(`UPDATE micho_cola SET piezas = ? WHERE id = ? AND estado IN ('En cola','En curso')`).run(datos.piezas, id);
+  }
+}
+
 export function borrarTrabajo(id: number): void {
   getDb().prepare(`DELETE FROM micho_cola WHERE id = ? AND estado = 'En cola'`).run(id);
 }
