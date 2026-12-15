@@ -455,7 +455,7 @@ export default function InsumosPage() {
 
                       <div className="insumo-cuerpo">
                         <section className="insumo-bloque insumo-resumen">
-                          <FotoInsumo id={i.id} url={url} nombre={nombreInsumo(i)} icono={ICONO[i.tipo]} />
+                          <FotoInsumo id={i.id} url={url} grande={urlFotoInsumo(i, 'grande')} nombre={nombreInsumo(i)} icono={ICONO[i.tipo]} />
                           <dl className="insumo-datos">
                             <div>
                               <dt>Precio</dt>

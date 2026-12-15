@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { getDb } from '@/lib/db/client';
 import { projectRootPath } from '@/lib/hartask/config';
 
@@ -374,10 +374,11 @@ export function fijarFoto(insumoId: number, rel: string | null): void {
 
 /**
  * Saves an uploaded photo under Taller/Insumos/Fotos, named after the supply,
- * and links it. Never writes over a file: a second photo of the same supply
- * gets "-2", so the one before stays on disk.
+ * as it came (full size: it is the one opened big), with its thumbnail in
+ * chicas/ for the cards. Never writes over a photo: a second one of the same
+ * supply gets "-2", so the one before stays on disk.
  */
-export function guardarFotoSubida(insumoId: number, bytes: Buffer, ext: string): string {
+export function guardarFotoSubida(insumoId: number, bytes: Buffer, ext: string, chica?: Buffer | null): string {
   const fila = getDb().prepare(`SELECT nombre, marca FROM micho_insumos WHERE id = ?`).get(insumoId) as
     | { nombre: string; marca: string }
     | undefined;
@@ -387,18 +388,100 @@ export function guardarFotoSubida(insumoId: number, bytes: Buffer, ext: string):
   mkdirSync(dir, { recursive: true });
   let nombre = `${base}${ext}`;
   for (let n = 2; existsSync(join(dir, nombre)); n++) nombre = `${base}-${n}${ext}`;
-  const abs = join(dir, nombre);
-  mkdirSync(dirname(abs), { recursive: true });
-  writeFileSync(abs, bytes);
+  writeFileSync(join(dir, nombre), bytes);
   const rel = `${CARPETA_FOTOS}/${nombre}`;
+  if (chica) escribirMiniatura(rel, chica);
   fijarFoto(insumoId, rel);
   return rel;
 }
 
-/** The photo's URL for <img>, changing whenever the photo does so no browser shows the old one. */
-export function urlFotoInsumo(i: { id: number; foto: string | null }): string | null {
+/** Thumbnails for the cards: small enough to load at once, big enough for the open card's 132 px at 2× and more. */
+export const CARPETA_CHICAS = `${CARPETA_FOTOS}/chicas`;
+export const MINIATURA_PX = 512;
+
+/**
+ * Where a photo's thumbnail goes: chicas/ with the same name for an uploaded
+ * one; for one linked from elsewhere in the project, a name made from its
+ * whole path, so two photos never share a thumbnail.
+ */
+export function rutaMiniatura(rel: string): string {
+  const sinExt = rel.slice(0, rel.length - extname(rel).length);
+  const subida = rel.startsWith(`${CARPETA_FOTOS}/`) && !rel.slice(CARPETA_FOTOS.length + 1).includes('/');
+  return `${CARPETA_CHICAS}/${subida ? basename(sinExt) : nombreArchivo(sinExt)}.jpg`;
+}
+
+function escribirMiniatura(rel: string, chica: Buffer): string {
+  const abs = join(projectRootPath(), ...rutaMiniatura(rel).split('/'));
+  mkdirSync(dirname(abs), { recursive: true });
+  writeFileSync(abs, chica);
+  return abs;
+}
+
+/** JPEG, PNG, WebP or GIF by their first bytes: what a browser shows as it is. */
+export function formatoImagen(b: Buffer): string | null {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return '.jpg';
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return '.png';
+  if (b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return '.webp';
+  if (b.subarray(0, 4).toString('latin1') === 'GIF8') return '.gif';
+  return null;
+}
+
+async function sharpDe() {
+  return (await import('sharp')).default;
+}
+
+/**
+ * The photo to keep big: as it came when a browser can show it (resolution and
+ * quality untouched); anything else sharp reads (TIFF, AVIF…) becomes a JPEG
+ * of the same size.
+ */
+export async function fotoGrande(b: Buffer): Promise<{ bytes: Buffer; ext: string }> {
+  const ext = formatoImagen(b);
+  if (ext) return { bytes: b, ext };
+  try {
+    const sharp = await sharpDe();
+    return { bytes: await sharp(b).rotate().jpeg({ quality: 92 }).toBuffer(), ext: '.jpg' };
+  } catch {
+    throw new ErrorInsumo('No pude leer esa imagen: usa una foto JPG, PNG o WebP');
+  }
+}
+
+/** Upright and at most MINIATURA_PX on its long side; null when sharp is not there (the card then loads the big one). */
+export async function hacerMiniatura(b: Buffer): Promise<Buffer | null> {
+  try {
+    const sharp = await sharpDe();
+    return await sharp(b)
+      .rotate()
+      .resize(MINIATURA_PX, MINIATURA_PX, { fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A photo's thumbnail on disk, made the first time it is asked for (photos
+ * linked by path, or saved before thumbnails existed) and again when the photo
+ * is newer than it. Null when it cannot be made: serve the big one.
+ */
+export async function miniaturaDe(rel: string): Promise<string | null> {
+  const grande = rutaFoto(rel);
+  const chica = rutaFoto(rutaMiniatura(rel));
+  if (!grande || !chica || !existsSync(grande)) return null;
+  if (existsSync(chica) && statSync(chica).mtimeMs >= statSync(grande).mtimeMs) return chica;
+  const bytes = await hacerMiniatura(readFileSync(grande));
+  return bytes ? escribirMiniatura(rel, bytes) : null;
+}
+
+/**
+ * The photo's URL for <img>: the thumbnail for cards, the big one to open. It
+ * changes whenever the photo does, so no browser shows the old one.
+ */
+export function urlFotoInsumo(i: { id: number; foto: string | null }, tam: 'chica' | 'grande' = 'chica'): string | null {
   if (!i.foto) return null;
   let h = 0;
   for (const c of i.foto) h = (h * 31 + c.charCodeAt(0)) | 0;
-  return `/api/micho/insumos/foto?id=${i.id}&v=${(h >>> 0).toString(36)}`;
+  return `/api/micho/insumos/foto?id=${i.id}&v=${(h >>> 0).toString(36)}${tam === 'chica' ? '&tam=chica' : ''}`;
 }

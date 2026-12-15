@@ -49,7 +49,8 @@ function completos(insumos: Insumo[]) {
   const productos = productosPorInsumo();
   return insumos.map((i) => ({
     ...i,
-    foto_url: urlFotoInsumo(i),
+    foto_url: urlFotoInsumo(i, 'grande'),
+    foto_chica_url: urlFotoInsumo(i, 'chica'),
     medidas: medidas.get(i.id) ?? [],
     stock: stock.get(i.id) ?? null,
     productos: productos.get(i.id) ?? []
