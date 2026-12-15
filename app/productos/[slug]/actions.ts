@@ -11,7 +11,15 @@ import { agregarLinea, borrarLinea } from '@/lib/micho/costos';
 import { asegurarFicha, CATEGORIA } from '@/lib/micho/fichas';
 import { actualizarForma, agregarForma, borrarForma } from '@/lib/micho/filamentos';
 import { fijarHolguraCaja, guardarMedidasEscritas, usarCaja } from '@/lib/micho/medidas';
-import { claveArchivo, marcarArchivo } from '@/lib/micho/modelos';
+import { claveArchivo, guardarFichaModelo, marcarArchivo } from '@/lib/micho/modelos';
+import {
+  borrarImpresion,
+  CAMPOS_IMPRESION,
+  guardarImpresion,
+  leerMinutos,
+  parametrosDe3mf,
+  type DatosImpresion
+} from '@/lib/micho/impresion';
 import { fijarEnvio, fijarPrecio, guardarPaquete } from '@/lib/micho/precios';
 import { esPublicacion, marcarPublicacion } from '@/lib/micho/publicaciones';
 import { ponerPieza, quitarPieza } from '@/lib/micho/sets';
@@ -257,4 +265,89 @@ export async function quitarPiezaAction(formData: FormData): Promise<void> {
   quitarPieza(slug, pieza);
   refrescar();
   revalidatePath('/calculadora');
+}
+
+/** The model the form names, checked against the product's folder: only its own files get a sheet. */
+function modeloDelForm(formData: FormData): { slug: string; archivo: string } | null {
+  const slug = text(formData, 'slug');
+  const archivo = text(formData, 'archivo');
+  const p = slug ? detalleProducto(slug) : null;
+  if (!slug || !archivo || !p?.archivos.some((a) => claveArchivo(a) === archivo)) return null;
+  return { slug, archivo };
+}
+
+/** A model's sheet: which piece it is, how many, what it is, material, colour and notes. */
+export async function guardarFichaModeloAction(formData: FormData): Promise<void> {
+  const m = modeloDelForm(formData);
+  if (!m) return;
+  const n = Number(text(formData, 'cantidad'));
+  guardarFichaModelo(m.slug, m.archivo, {
+    rol: text(formData, 'rol'),
+    pieza: text(formData, 'pieza'),
+    cantidad: Number.isInteger(n) && n > 0 ? n : null,
+    material: text(formData, 'material'),
+    color: text(formData, 'color'),
+    nota: text(formData, 'nota')
+  });
+  refrescar();
+}
+
+/**
+ * How a model prints on a kind of machine. Every field of the form is sent, so
+ * a blank one clears it; the time is read as a person writes it ("1:30",
+ * "2 h", "45 min").
+ */
+const NUMEROS: readonly string[] = ['capa', 'paredes', 'relleno', 'boquilla', 'cama', 'metros', 'gramos'];
+
+export async function guardarImpresionAction(formData: FormData): Promise<void> {
+  const m = modeloDelForm(formData);
+  const maquina = text(formData, 'maquina');
+  if (!m || !maquina) return;
+  const datos: DatosImpresion & { id?: number | null } = { maquina, id: Number(text(formData, 'impresion_id')) || null };
+  for (const c of CAMPOS_IMPRESION) {
+    if (c === 'minutos') continue;
+    const v = text(formData, c);
+    // "0.2 mm", "15 %", "220 °C": numbers may come with their unit; text fields keep every letter (PETG).
+    (datos as Record<string, unknown>)[c] = v !== null && NUMEROS.includes(c) ? v.replace(/\s*(mm|%|°c|°|m|g)$/i, '') : v;
+  }
+  datos.minutos = leerMinutos(text(formData, 'tiempo'));
+  try {
+    guardarImpresion(m.slug, m.archivo, datos);
+  } catch {
+    // A number that is not one, or a machine the model already has: left as it was.
+  }
+  refrescar();
+}
+
+export async function borrarImpresionAction(formData: FormData): Promise<void> {
+  const id = Number(text(formData, 'impresion_id'));
+  if (id && modeloDelForm(formData)) borrarImpresion(id);
+  refrescar();
+}
+
+/** Saves what a 3mf project carries as its row for the machine it is set up for, with the 3mf as the file ready. */
+export async function usarParametros3mfAction(formData: FormData): Promise<void> {
+  const m = modeloDelForm(formData);
+  const p = m ? parametrosDe3mf(detalleProducto(m.slug)!.archivos.find((a) => claveArchivo(a) === m.archivo)!.ruta) : null;
+  const maquina = p?.maquina ?? p?.impresora;
+  if (!m || !p || !maquina) return;
+  guardarImpresion(m.slug, m.archivo, {
+    maquina,
+    perfil: p.perfil,
+    material: p.material,
+    capa: p.capa,
+    paredes: p.paredes,
+    relleno: p.relleno,
+    patron: p.patron,
+    soportes: p.soportes,
+    adherencia: p.adherencia,
+    boquilla: p.boquilla,
+    cama: p.cama,
+    placa: p.placa,
+    ...(p.minutos != null ? { minutos: p.minutos } : {}),
+    ...(p.metros != null ? { metros: p.metros } : {}),
+    ...(p.gramos != null ? { gramos: p.gramos } : {}),
+    archivo_listo: m.archivo
+  });
+  refrescar();
 }

@@ -134,7 +134,14 @@ describe('archivos del producto', () => {
   it('marca qué es cada archivo y lo borra al quedar vacío', () => {
     marcarArchivo('gato', 'Modelos/Gato.stl', { rol: 'Se fabrica', nota: ' hueco con tapón ' });
     marcarArchivo('gato', 'Modelos/Viejo.stl', { rol: 'Inventado', nota: null });
-    expect(marcasDe('gato').get('Modelos/Gato.stl')).toEqual({ rol: 'Se fabrica', nota: 'hueco con tapón' });
+    expect(marcasDe('gato').get('Modelos/Gato.stl')).toEqual({
+      rol: 'Se fabrica',
+      nota: 'hueco con tapón',
+      pieza: null,
+      cantidad: null,
+      material: null,
+      color: null
+    });
     expect(marcasDe('gato').has('Modelos/Viejo.stl')).toBe(false);
     marcarArchivo('gato', 'Modelos/Gato.stl', { rol: null, nota: '' });
     expect(marcasDe('gato').size).toBe(0);

@@ -19,6 +19,8 @@ export function resetDb(): void {
     DELETE FROM micho_3mf_filamentos;
     DELETE FROM micho_modelo_medidas;
     DELETE FROM micho_producto_archivos;
+    DELETE FROM micho_modelo_impresion;
+    DELETE FROM micho_3mf_parametros;
     DELETE FROM micho_producto_piezas;
     DELETE FROM micho_canales;
     DELETE FROM micho_config;

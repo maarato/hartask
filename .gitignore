@@ -5,6 +5,9 @@ node_modules
 *.log
 data/*.sqlite
 data/*.sqlite-*
+# Pictures of each product's models for their cards: a 3mf's plate or what the 3D viewer drew.
+# Made again from the models whenever they are missing.
+data/miniaturas/
 .env*
 # The template carries no values and documents what the others need.
 !.env.example

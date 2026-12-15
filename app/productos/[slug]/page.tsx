@@ -84,6 +84,8 @@ import {
 } from './actions';
 import { detalleProducto, ESTADOS, listarProductos, rutaDeProducto } from '@/lib/micho/catalogo';
 import { CopiarRuta } from '@/components/copiar-ruta';
+import { impresionesDe, modelosDeMaquina } from '@/lib/micho/impresion';
+import { ModelosImpresion } from './modelos';
 
 export const dynamic = 'force-dynamic';
 
@@ -357,6 +359,13 @@ export default async function ProductoPage({
   const sugerida = cajaSugerida(quedan);
   const cajaActual = todasCajas.find((c) => costeo?.lineas.some((l) => l.insumo_id === c.insumo_id)) ?? null;
   const solo3mf = !modelos3D.length && p.archivos.some((a) => a.ext === '.3mf');
+  // Model cards: every 3D model with its sheet and how it prints on each kind of machine.
+  const impresiones = impresionesDe(slug);
+  const medidasModelos = new Map(modelos3D.map((a) => [a.clave, medidasArchivo.get(a.clave) ?? medidasDeModelo(a)]));
+  const listos = grupos
+    .flatMap(([, l]) => l)
+    .filter((a) => ['.3mf', '.gcode', '.bgcode'].includes(a.ext.toLowerCase()))
+    .map((a) => a.clave);
   const movs = movimientos({ slug, limite: 10 });
   const abiertas = ficha?.subtareas.filter((t) => !CLOSED_STATUSES.includes(t.status)) ?? [];
   const cerradas = ficha?.subtareas.filter((t) => CLOSED_STATUSES.includes(t.status)) ?? [];
@@ -612,6 +621,16 @@ export default async function ProductoPage({
               <h3 className="calc-sub">
                 {grupo} <span className="muted small">{lista.length}</span>
               </h3>
+              {grupo === 'Modelos 3D' ? (
+                <ModelosImpresion
+                  slug={slug}
+                  modelos={lista}
+                  impresiones={impresiones}
+                  medidas={medidasModelos}
+                  listos={listos}
+                  maquinas={modelosDeMaquina()}
+                />
+              ) : (
               <ul className="sin-vinetas stack" style={{ gap: 6 }}>
                 {lista.map((a) => (
                   <li key={a.clave} className="archivo">
@@ -656,6 +675,7 @@ export default async function ProductoPage({
                   </li>
                 ))}
               </ul>
+              )}
             </div>
           ))
         ) : (
@@ -663,8 +683,9 @@ export default async function ProductoPage({
         )}
         {p.truncado ? <p className="muted small">La carpeta tiene más archivos de los que se muestran.</p> : null}
         <span className="muted small">
-          “Se fabrica”: el que mandas a la impresora o al láser (también el tapón u otras piezas). “Original”: de donde
-          salió. “Prueba”: versiones que ya no se usan.
+          Toca un modelo para verlo en 3D, decir qué pieza es y cuántas lleva, y anotar cómo se imprime en cada máquina
+          (de un 3mf se leen solos). “Se fabrica”: el que mandas a la impresora o al láser (también el tapón u otras
+          piezas). “Original”: de donde salió. “Prueba”: versiones que ya no se usan.
         </span>
         {rutaCarpeta ? (
           <div className="stack" style={{ gap: 4 }}>

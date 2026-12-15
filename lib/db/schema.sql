@@ -473,9 +473,49 @@ CREATE TABLE IF NOT EXISTS micho_producto_archivos (
   archivo TEXT NOT NULL,
   rol TEXT,
   nota TEXT,
+  -- Ficha de un modelo: qué pieza del producto es ("Cactus", "Tapón"), cuántas
+  -- lleva cada producto y en qué material y color se imprime.
+  pieza TEXT,
+  cantidad INTEGER,
+  material TEXT,
+  color TEXT,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (slug, archivo)
 );
+
+-- Micho Store: cómo se imprime un modelo en un modelo de máquina ("Bambu Lab A1",
+-- "Creality K1C" vale para las dos): parámetros del slicer, tiempo y filamento.
+-- maquina es el nombre del modelo de máquina, no de una en particular.
+CREATE TABLE IF NOT EXISTS micho_modelo_impresion (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL,
+  -- El modelo, por su ruta dentro de la carpeta del producto (como micho_producto_archivos).
+  archivo TEXT NOT NULL,
+  maquina TEXT NOT NULL COLLATE NOCASE,
+  -- Perfil de proceso del slicer ("0.20mm Standard @BBL A1").
+  perfil TEXT,
+  material TEXT,
+  capa REAL,
+  paredes INTEGER,
+  -- Relleno en %.
+  relleno REAL,
+  patron TEXT,
+  soportes TEXT,
+  adherencia TEXT,
+  -- Temperaturas en °C.
+  boquilla REAL,
+  cama REAL,
+  placa TEXT,
+  minutos REAL,
+  metros REAL,
+  gramos REAL,
+  -- El 3mf o gcode de la carpeta que ya está listo para esa máquina.
+  archivo_listo TEXT,
+  nota TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(slug, archivo, maquina)
+);
+CREATE INDEX IF NOT EXISTS idx_micho_modelo_impresion_slug ON micho_modelo_impresion(slug);
 
 -- Lo que cuesta enviar un producto por un canal: depende de su caja y su peso,
 -- así que manda sobre el envío de siempre del canal.
@@ -558,6 +598,16 @@ CREATE INDEX IF NOT EXISTS idx_micho_producto_colores_slug ON micho_producto_col
 -- Impresora y filamentos (color, tipo, cuáles usa) de cada 3mf, para no abrir el
 -- archivo en cada visita. Valen mientras tenga el mismo tamaño y fecha; datos NULL
 -- = no se pudo leer como 3mf.
+-- Micho Store: los ajustes de impresión de cada 3mf (impresora, perfil, capa, paredes,
+-- relleno, soportes, temperaturas...), leídos una vez mientras el archivo no cambie.
+CREATE TABLE IF NOT EXISTS micho_3mf_parametros (
+  ruta TEXT PRIMARY KEY,
+  bytes INTEGER NOT NULL,
+  mtime_ms REAL NOT NULL,
+  datos TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS micho_3mf_filamentos (
   ruta TEXT PRIMARY KEY,
   bytes INTEGER NOT NULL,

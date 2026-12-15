@@ -8,11 +8,54 @@ import { useEffect, useRef, useState } from 'react';
  * the product page for every STL and OBJ. three.js and the file load only when
  * asked for, since a model can run to tens of MB.
  */
-export function Visor3D({ url, ext, bytes }: { url: string; ext: string; bytes: number }) {
+/**
+ * What was drawn, at most 480 px, as the model's card picture. Read in the
+ * same frame it was drawn: WebGL clears the canvas once it is on screen.
+ */
+function guardarFoto(lienzo: HTMLCanvasElement, ruta: string): void {
+  const escala = Math.min(1, 480 / Math.max(lienzo.width, lienzo.height));
+  const chico = document.createElement('canvas');
+  chico.width = Math.round(lienzo.width * escala);
+  chico.height = Math.round(lienzo.height * escala);
+  chico.getContext('2d')?.drawImage(lienzo, 0, 0, chico.width, chico.height);
+  void fetch('/api/micho/modelos/miniatura', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ruta, png: chico.toDataURL('image/png') })
+  }).catch(() => {});
+}
+
+export function Visor3D({
+  url,
+  ext,
+  bytes,
+  conTarjeta = false,
+  ruta
+}: {
+  url: string;
+  ext: string;
+  bytes: number;
+  /** Inside a model card: opens by itself when the card does. */
+  conTarjeta?: boolean;
+  /** Given: the first view drawn is kept as the model's card picture. */
+  ruta?: string;
+}) {
   const [abierto, setAbierto] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [medidas, setMedidas] = useState<string | null>(null);
   const caja = useRef<HTMLDivElement>(null);
+  const ancla = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const tarjeta = conTarjeta ? ancla.current?.closest('details') : null;
+    if (!tarjeta) return;
+    const alAbrir = () => {
+      if (tarjeta.open) setAbierto(true);
+    };
+    alAbrir();
+    tarjeta.addEventListener('toggle', alAbrir);
+    return () => tarjeta.removeEventListener('toggle', alAbrir);
+  }, [conTarjeta]);
 
   useEffect(() => {
     const contenedor = caja.current;
@@ -78,9 +121,11 @@ export function Visor3D({ url, ext, bytes }: { url: string; ext: string; bytes: 
       controles.autoRotate = true;
       controles.autoRotateSpeed = 1.5;
       controles.addEventListener('start', () => (controles.autoRotate = false));
+      let cuadros = 0;
       render.setAnimationLoop(() => {
         controles.update();
         render.render(escena, camara);
+        if (ruta && ++cuadros === 4) guardarFoto(render.domElement, ruta);
       });
 
       const observador = new ResizeObserver(() => {
@@ -112,13 +157,15 @@ export function Visor3D({ url, ext, bytes }: { url: string; ext: string; bytes: 
       cancelado = true;
       limpiar();
     };
-  }, [abierto, url, ext]);
+  }, [abierto, url, ext, ruta]);
 
   if (!abierto) {
     return (
-      <button type="button" className="mini" onClick={() => setAbierto(true)}>
-        Ver en 3D{bytes > 20 * 1024 * 1024 ? ` (${(bytes / 1024 / 1024).toFixed(0)} MB)` : ''}
-      </button>
+      <span ref={ancla}>
+        <button type="button" className="mini" onClick={() => setAbierto(true)}>
+          Ver en 3D{bytes > 20 * 1024 * 1024 ? ` (${(bytes / 1024 / 1024).toFixed(0)} MB)` : ''}
+        </button>
+      </span>
     );
   }
   return (

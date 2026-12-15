@@ -75,6 +75,11 @@ const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
   { table: 'micho_insumos', column: 'precio_real', definition: 'REAL' },
   // Micho Store: a photo of the supply, project-relative.
   { table: 'micho_insumos', column: 'foto', definition: 'TEXT' },
+  // Micho Store: a model's sheet: which piece of the product it is, how many, material and colour.
+  { table: 'micho_producto_archivos', column: 'pieza', definition: 'TEXT' },
+  { table: 'micho_producto_archivos', column: 'cantidad', definition: 'INTEGER' },
+  { table: 'micho_producto_archivos', column: 'material', definition: 'TEXT' },
+  { table: 'micho_producto_archivos', column: 'color', definition: 'TEXT' },
   // Micho Store: the filament spool loaded in a slot, with the grams it has left.
   { table: 'micho_maquina_consumibles', column: 'carrete_id', definition: 'INTEGER REFERENCES micho_carretes(id)' }
 ];

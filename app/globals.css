@@ -550,6 +550,19 @@ button.mini { padding:3px 9px; font-size:12px; border-radius:7px; }
 .medida-campo.todo { grid-column:1 / -1; }
 .medida-guardar { justify-self:start; }
 .borrar-medida { border-color:#5c2d2a; color:#f2938c; }
+
+/* Modelos de un producto: tarjetas como las de insumos, con lo que se imprime de cada uno por máquina. */
+.modelos-grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr)); align-items:start; }
+.modelo-mini img { object-fit:contain; background:#0e1216; }
+.modelo-cantidad { color:#9dbaff; font-weight:700; }
+.modelo-maquinas { flex:0 1 auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; max-width:40%; }
+.modelo-maquinas .badge { border-color:#2f9e6b; color:#82dcb2; }
+/* A slicer draws the plate on a light grey: a dark filament would vanish on the page's dark background. */
+.modelo-mini.placa, .modelo-mini.placa img { background:#d5dae1; }
+.modelo-placa { width:100%; max-width:360px; border-radius:10px; background:#d5dae1; border:1px solid #232a33; }
+.impresion { display:flex; flex-direction:column; gap:3px; }
+.del-3mf { border:1px dashed #3d6be0; border-radius:10px; padding:8px 10px; background:#0f1520; }
+.del-3mf form { margin-top:4px; }
 .uso summary { padding:2px 0; }
 .uso-resumen { color:#c3cad4; }
 .uso-cuerpo {
