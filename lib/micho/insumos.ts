@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { getDb } from '@/lib/db/client';
 import { projectRootPath } from '@/lib/hartask/config';
@@ -386,8 +386,11 @@ export function guardarFotoSubida(insumoId: number, bytes: Buffer, ext: string, 
   const base = nombreArchivo(fila.marca ? `${fila.nombre} ${fila.marca}` : fila.nombre);
   const dir = join(projectRootPath(), ...CARPETA_FOTOS.split('/'));
   mkdirSync(dir, { recursive: true });
-  let nombre = `${base}${ext}`;
-  for (let n = 2; existsSync(join(dir, nombre)); n++) nombre = `${base}-${n}${ext}`;
+  // Taken by name whatever its extension: foto.jpg and foto.png would share chicas/foto.jpg.
+  const usados = new Set(readdirSync(dir).map((f) => f.slice(0, f.length - extname(f).length).toLowerCase()));
+  let tallo = base;
+  for (let n = 2; usados.has(tallo); n++) tallo = `${base}-${n}`;
+  const nombre = `${tallo}${ext}`;
   writeFileSync(join(dir, nombre), bytes);
   const rel = `${CARPETA_FOTOS}/${nombre}`;
   if (chica) escribirMiniatura(rel, chica);

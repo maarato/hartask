@@ -77,6 +77,12 @@ describe('foto de un insumo', () => {
     const i = crearInsumo({ nombre: 'Foco', tipo: 'Componente', unidad: 'pz' });
     expect((await (await subir({ id: String(i.id), foto: await foto('tiff') })).json()).foto).toBe('Taller/Insumos/Fotos/foco.jpg');
     expect(await medida(await ver(i.id))).toEqual(['image/jpeg', 2000, 1500]);
+    // A PNG after that JPEG gets its own name, so each keeps its own thumbnail.
+    expect((await (await subir({ id: String(i.id), foto: await foto() })).json()).foto).toBe('Taller/Insumos/Fotos/foco-2.png');
+    expect(readdirSync(join(raiz, 'Taller', 'Insumos', 'Fotos', 'chicas')).filter((n) => n.startsWith('foco')).sort()).toEqual([
+      'foco-2.jpg',
+      'foco.jpg'
+    ]);
   });
 
   it('una foto ligada por ruta saca su miniatura la primera vez que se pide', async () => {
