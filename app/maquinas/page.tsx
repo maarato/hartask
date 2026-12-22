@@ -26,6 +26,7 @@ import {
   nombreTrabajo,
   TIPOS_MAQUINA
 } from '@/lib/micho/maquinas';
+import { horasTexto, hoyLocal, pendientesTaller, pronostico, textoPronostico } from '@/lib/micho/mantenimiento';
 import {
   agregarFilamentoAnaquelAction,
   anaquelAction,
@@ -180,6 +181,9 @@ export default async function MaquinasPage({
   const grupos = TIPOS_MAQUINA.map((tipo) => ({ tipo, lista: visibles.filter((m) => m.tipo === tipo) })).filter(
     (g) => g.lista.length
   );
+  const hoy = hoyLocal();
+  const pronosticos = new Map(maquinas.map((m) => [m.id, pronostico(m, hoy)]));
+  const pendientes = pendientesTaller(hoy);
 
   return (
     <div className="stack sections">
@@ -224,6 +228,34 @@ export default async function MaquinasPage({
         </nav>
       ) : null}
 
+      {pendientes.length ? (
+        <section className="card stack" id="mantenimiento">
+          <header className="section-head">
+            <h2>Mantenimiento</h2>
+            <span className="muted small">
+              {pendientes.filter((x) => x.p.estado === 'toca').length} toca ya ·{' '}
+              {pendientes.filter((x) => x.p.estado === 'pronto').length} pronto
+            </span>
+          </header>
+          <ul className="mant-pendientes">
+            {pendientes.map(({ maquina, p }) => (
+              <li key={p.tarea.id}>
+                <span className="badge" data-estado-mant={p.estado}>
+                  {p.estado === 'toca' ? 'Toca ya' : 'Pronto'}
+                </span>
+                <span className="mant-que">
+                  <Link href={`/maquinas/${maquina.slug}#horas`} className="task-link">
+                    {maquina.apodo ?? maquina.nombre}
+                  </Link>
+                  : {p.tarea.tarea}
+                </span>
+                <span className="muted small">{textoPronostico(p, hoy)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {grupos.map(({ tipo, lista }) => (
         <section key={tipo} id={anclaDe(tipo)} className="stack grupo-maquinas">
           <header className="section-head">
@@ -236,6 +268,9 @@ export default async function MaquinasPage({
               const actual = cola.find((t) => t.estado === 'En curso');
               const enCola = cola.filter((t) => t.estado === 'En cola').length;
               const resumen = fichas.get(claveFicha(m.slug));
+              const pr = pronosticos.get(m.id);
+              const toca = pr?.tareas.filter((p) => p.estado === 'toca').length ?? 0;
+              const pronto = pr?.tareas.filter((p) => p.estado === 'pronto').length ?? 0;
               return (
                 <Link key={m.id} href={`/maquinas/${m.slug}`} className="card stack maquina" data-estado-maquina={m.estado}>
                   <header className="maquina-head">
@@ -271,6 +306,21 @@ export default async function MaquinasPage({
                   {actual ? (
                     <span className="producto-avance">
                       Trabajando: {nombreTrabajo(actual, productos)} · {actual.piezas} pz
+                    </span>
+                  ) : null}
+                  {pr && (pr.horas.total || pr.tareas.length) ? (
+                    <span className="small maquina-horas">
+                      <span className="muted">{horasTexto(pr.horas.total)} de impresión</span>
+                      {toca ? (
+                        <span className="badge" data-estado-mant="toca">
+                          {toca} toca ya
+                        </span>
+                      ) : null}
+                      {pronto ? (
+                        <span className="badge" data-estado-mant="pronto">
+                          {pronto} pronto
+                        </span>
+                      ) : null}
                     </span>
                   ) : null}
                   <span className="muted small">

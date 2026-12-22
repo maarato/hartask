@@ -412,7 +412,8 @@ export function nombreTrabajo(t: Trabajo, productos: Map<string | null, string>)
 }
 
 /**
- * Deletes a machine with its details, loaded consumables and queue. Its ficha
+ * Deletes a machine with its details, loaded consumables, queue, print hours
+ * and maintenance plan. Its ficha
  * task, if it has one, stays on the board — tasks are not deleted from here —
  * but loses the link, so a new machine with the same slug starts clean.
  */
@@ -421,6 +422,11 @@ export function borrarMaquina(id: number): void {
   db.transaction(() => {
     const m = db.prepare(`SELECT slug FROM micho_maquinas WHERE id = ?`).get(id) as { slug: string } | undefined;
     if (!m) return;
+    db.prepare(
+      `DELETE FROM micho_mantenimiento_hechos WHERE mantenimiento_id IN (SELECT id FROM micho_mantenimientos WHERE maquina_id = ?)`
+    ).run(id);
+    db.prepare(`DELETE FROM micho_mantenimientos WHERE maquina_id = ?`).run(id);
+    db.prepare(`DELETE FROM micho_maquina_horas WHERE maquina_id = ?`).run(id);
     db.prepare(`DELETE FROM micho_cola WHERE maquina_id = ?`).run(id);
     db.prepare(`DELETE FROM micho_maquina_consumibles WHERE maquina_id = ?`).run(id);
     db.prepare(`DELETE FROM micho_maquina_detalles WHERE maquina_id = ?`).run(id);

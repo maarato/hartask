@@ -20,6 +20,18 @@ import {
   TIPOS_MAQUINA
 } from '@/lib/micho/maquinas';
 import {
+  type EstadoMant,
+  fechaCorta,
+  hechosDe,
+  historialHoras,
+  horasSugeridas,
+  horasTexto,
+  hoyLocal,
+  plantillaPara,
+  pronostico,
+  textoPronostico
+} from '@/lib/micho/mantenimiento';
+import {
   agregarTareaMaquinaAction,
   borrarMaquinaAction,
   bitacoraMaquinaAction,
@@ -32,6 +44,8 @@ import {
   estadoTareaMaquinaAction,
   guardarDetallesAction,
   guardarInfoMaquinaAction,
+  horasAction,
+  mantenimientoAction,
   trabajoAction
 } from '../actions';
 
@@ -69,6 +83,23 @@ function textoMov(v: MovCarrete, productos: Map<string | null, string>): string 
   }
 }
 
+const NOMBRE_ESTADO_MANT: Record<EstadoMant, string> = { toca: 'Toca ya', pronto: 'Pronto', 'al día': 'Al día' };
+
+/** "cada 100 h o 30 días" */
+function cadaTexto(cadaHoras: number | null, cadaDias: number | null): string {
+  const partes = [cadaHoras ? horasTexto(cadaHoras) : null, cadaDias ? `${cadaDias} días` : null].filter(Boolean);
+  return partes.length ? `cada ${partes.join(' o ')}` : '';
+}
+
+/** How much of the interval is used up, as a bar that fills and turns yellow, then red. */
+function BarraMant({ avance, estado }: { avance: number; estado: EstadoMant }) {
+  return (
+    <span className="mant-barra" data-estado-mant={estado} aria-hidden>
+      <span style={{ width: `${Math.min(100, Math.round(avance * 100))}%` }} />
+    </span>
+  );
+}
+
 function Boton({
   accion,
   campos,
@@ -95,10 +126,10 @@ export default async function MaquinaPage({
   searchParams
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ aviso_filamento?: string }>;
+  searchParams: Promise<{ aviso_filamento?: string; aviso_horas?: string }>;
 }) {
   const { slug } = await params;
-  const { aviso_filamento } = await searchParams;
+  const { aviso_filamento, aviso_horas } = await searchParams;
   const m = obtenerMaquina(slug);
   if (!m) notFound();
 
@@ -127,6 +158,15 @@ export default async function MaquinaPage({
   const repisa = esImpresora ? listarCarretes('repisa') : [];
   const historial = esImpresora ? movimientosCarretes({ maquinaId: m.id, limite: 25 }) : [];
   const gastados = gastoPorTrabajo(terminados.map((t) => t.id));
+  const hoy = hoyLocal();
+  const { horas, tareas: mant } = pronostico(m, hoy);
+  const historialH = historialHoras(m.id, 40);
+  const hechos = hechosDe(m.id, 20);
+  const plantilla = plantillaPara(m);
+  const conPendientes = mant.filter((p) => p.estado !== 'al día').length;
+  const plano = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const enPlan = new Set(mant.map((p) => plano(p.tarea.tarea)));
+  const faltanDePlantilla = plantilla ? plantilla.tareas.filter((t) => !enPlan.has(plano(t.tarea))).length : 0;
 
   return (
     <div className="stack sections">
@@ -148,6 +188,10 @@ export default async function MaquinaPage({
               Ficha {ficha.tarea.public_id}
             </Link>
           ) : null}
+          <a href="#horas" className="task-link small">
+            {horasTexto(horas.total)} de impresión
+            {conPendientes ? ` · mantenimiento: ${conPendientes} por hacer` : ''}
+          </a>
         </span>
       </header>
 
@@ -469,6 +513,16 @@ export default async function MaquinaPage({
                   <form action={trabajoAction} className="row hecho-form">
                     <input type="hidden" name="id" value={t.id} />
                     <input type="hidden" name="estado" value="Hecho" />
+                    <label className="g-ranura h-trabajo" title="Horas que tardó (cuentan para el mantenimiento)">
+                      <input
+                        name="horas"
+                        inputMode="decimal"
+                        defaultValue={horasSugeridas(m, t) ?? ''}
+                        placeholder="h"
+                        aria-label="Horas que tardó"
+                      />
+                      <span className="muted small">h</span>
+                    </label>
                     {conCarrete.map((c) => (
                       <label key={c.ranura} className="g-ranura" title={`Gramos que gastó${c.color ? ` de ${c.color}` : ''}`}>
                         {m.ranuras > 1 ? <Muestra nombre={c.color} /> : null}
@@ -529,7 +583,8 @@ export default async function MaquinaPage({
           <button type="submit">A la cola</button>
         </form>
         <span className="muted small">
-          “Hecho + stock” suma las piezas al stock del producto y descuenta sus materiales, como “Fabriqué”.
+          “Hecho + stock” suma las piezas al stock del producto y descuenta sus materiales, como “Fabriqué”. Las horas
+          (“h”, de todas las piezas) se suman a las de la máquina para el mantenimiento.
           {conCarrete.length ? ' Lo que escribas en “g” al terminar se le resta al carrete.' : ''}
         </span>
         {terminados.length ? (
@@ -540,6 +595,245 @@ export default async function MaquinaPage({
                 <li key={t.id}>
                   {fechaLocal(t.finished_at)} · {t.estado} · {nombreTrabajo(t, productos)} · {t.piezas} pz
                   {gastados.get(t.id) ? ` · ${Math.round(gastados.get(t.id)!)} g` : ''}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </section>
+
+      <section className="card stack" id="horas">
+        <header className="section-head">
+          <h2>Horas y mantenimiento</h2>
+          <span className="muted small">
+            {conPendientes ? `${conPendientes} ${conPendientes === 1 ? 'toca o está por tocar' : 'tocan o están por tocar'}` : mant.length ? 'todo al día' : ''}
+          </span>
+        </header>
+        {aviso_horas ? (
+          <p className="notice small">
+            {aviso_horas}{' '}
+            <Link href={`/maquinas/${m.slug}#horas`} className="task-link">
+              Cerrar
+            </Link>
+          </p>
+        ) : null}
+        <div className="horas-resumen">
+          <span>
+            <strong className="horas-total">{horasTexto(horas.total)}</strong>{' '}
+            <span className="muted small">
+              de impresión{horas.piezas ? ` · ${horas.piezas} pz` : ''}
+              {horas.primerDia ? ` · desde ${fechaCorta(horas.primerDia, hoy)}` : ''}
+            </span>
+          </span>
+          {horas.horasDia !== null ? (
+            <span className="small">
+              ≈ {horas.horasDia.toFixed(1)} h al día{' '}
+              <span className="muted">
+                (últimos {horas.diasMuestra} {horas.diasMuestra === 1 ? 'día' : 'días'}
+                {horas.confiable ? '' : '; con pocos días todavía no calculo fechas'})
+              </span>
+            </span>
+          ) : (
+            <span className="muted small">Sin impresiones anotadas</span>
+          )}
+        </div>
+
+        {mant.length ? (
+          <ul className="mant-lista">
+            {mant.map((p) => (
+              <li key={p.tarea.id} className="mant-fila">
+                <div className="mant-linea">
+                  <span className="badge" data-estado-mant={p.estado}>
+                    {NOMBRE_ESTADO_MANT[p.estado]}
+                  </span>
+                  <span className="mant-tarea">{p.tarea.tarea}</span>
+                  <BarraMant avance={p.avance} estado={p.estado} />
+                </div>
+                <span className="small muted">
+                  {[
+                    cadaTexto(p.tarea.cada_horas, p.tarea.cada_dias),
+                    textoPronostico(p, hoy),
+                    p.ultimo ? `última vez ${fechaCorta(p.ultimo.fecha, hoy)}` : 'nunca anotado'
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+                {p.tarea.material ? <span className="small mant-material">Lleva: {p.tarea.material}</span> : null}
+                <details className="mant-mas">
+                  <summary className="small muted">Lo hice · editar</summary>
+                  <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+                    <form action={mantenimientoAction} className="row form" style={{ marginTop: 0 }}>
+                      <input type="hidden" name="slug" value={m.slug} />
+                      <input type="hidden" name="accion" value="hecho" />
+                      <input type="hidden" name="id" value={p.tarea.id} />
+                      <input type="date" name="fecha" defaultValue={hoy} max={hoy} aria-label="Cuándo lo hice" />
+                      <input name="nota" placeholder="Nota (opcional)" aria-label="Nota" />
+                      <button type="submit" className="mini">
+                        Lo hice
+                      </button>
+                    </form>
+                    <form action={mantenimientoAction} className="row form mant-form" style={{ marginTop: 0 }}>
+                      <input type="hidden" name="slug" value={m.slug} />
+                      <input type="hidden" name="accion" value="guardar" />
+                      <input type="hidden" name="id" value={p.tarea.id} />
+                      <input name="tarea" defaultValue={p.tarea.tarea} aria-label="Qué se hace" required />
+                      <label className="row campo-num">
+                        <span className="muted small">cada</span>
+                        <input name="cada_horas" inputMode="decimal" defaultValue={p.tarea.cada_horas ?? ''} placeholder="?" aria-label="Cada cuántas horas" />
+                        <span className="muted small">h o</span>
+                        <input name="cada_dias" inputMode="numeric" defaultValue={p.tarea.cada_dias ?? ''} placeholder="?" aria-label="Cada cuántos días" />
+                        <span className="muted small">días</span>
+                      </label>
+                      <input name="material" defaultValue={p.tarea.material ?? ''} placeholder="Qué lleva" aria-label="Qué lleva" />
+                      <input name="fuente" defaultValue={p.tarea.fuente ?? ''} placeholder="De dónde sale" aria-label="De dónde sale el intervalo" />
+                      <button type="submit" className="mini">
+                        Guardar
+                      </button>
+                    </form>
+                    <form action={mantenimientoAction} className="row" style={{ marginTop: 0 }}>
+                      <input type="hidden" name="slug" value={m.slug} />
+                      <input type="hidden" name="accion" value="borrar" />
+                      <input type="hidden" name="id" value={p.tarea.id} />
+                      <button type="submit" className="mini">
+                        Quitar del plan
+                      </button>
+                      {p.tarea.fuente ? <span className="muted small">Fuente: {p.tarea.fuente}</span> : null}
+                    </form>
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted small">
+            Sin plan de mantenimiento.{plantilla ? ` Hay uno sugerido para ${plantilla.nombre}.` : ''}
+          </p>
+        )}
+
+        {plantilla && faltanDePlantilla > 0 ? (
+          <form action={mantenimientoAction} className="row" style={{ margin: 0 }}>
+            <input type="hidden" name="slug" value={m.slug} />
+            <input type="hidden" name="accion" value="plantilla" />
+            <button type="submit" className="mini">
+              {mant.length
+                ? `Agregar ${faltanDePlantilla} ${faltanDePlantilla === 1 ? 'tarea' : 'tareas'} del plan de ${plantilla.nombre}`
+                : `Usar el plan sugerido de ${plantilla.nombre} (${plantilla.tareas.length} tareas)`}
+            </button>
+            <span className="muted small">{plantilla.fuente}</span>
+          </form>
+        ) : null}
+
+        <details>
+          <summary className="small muted">Agregar otro mantenimiento</summary>
+          <form action={mantenimientoAction} className="row form mant-form">
+            <input type="hidden" name="slug" value={m.slug} />
+            <input type="hidden" name="accion" value="guardar" />
+            <input name="tarea" placeholder="Qué se hace (ej. cambiar boquilla)" aria-label="Qué se hace" required />
+            <label className="row campo-num">
+              <span className="muted small">cada</span>
+              <input name="cada_horas" inputMode="decimal" placeholder="?" aria-label="Cada cuántas horas" />
+              <span className="muted small">h o</span>
+              <input name="cada_dias" inputMode="numeric" placeholder="?" aria-label="Cada cuántos días" />
+              <span className="muted small">días</span>
+            </label>
+            <input name="material" placeholder="Qué lleva (opcional)" aria-label="Qué lleva" />
+            <button type="submit" className="mini">
+              Agregar
+            </button>
+          </form>
+        </details>
+
+        <details>
+          <summary className="small muted">Anotar horas a mano</summary>
+          <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+            <form action={horasAction} className="row form" style={{ marginTop: 0 }}>
+              <input type="hidden" name="slug" value={m.slug} />
+              <input type="hidden" name="accion" value="anotar" />
+              <input name="que" list="productos-horas" placeholder="Qué imprimió" aria-label="Qué imprimió" />
+              <label className="row campo-num">
+                <input name="piezas" inputMode="numeric" defaultValue="1" aria-label="Piezas" />
+                <span className="muted small">pz de</span>
+                <input name="horas_pieza" inputMode="decimal" placeholder="h" aria-label="Horas de cada pieza" required />
+                <span className="muted small">h c/u</span>
+              </label>
+              <input type="date" name="fecha" defaultValue={hoy} max={hoy} aria-label="Cuándo" />
+              <button type="submit" className="mini">
+                Anotar
+              </button>
+            </form>
+            <form action={horasAction} className="row form" style={{ marginTop: 0 }}>
+              <input type="hidden" name="slug" value={m.slug} />
+              <input type="hidden" name="accion" value="contador" />
+              <label className="row campo-num">
+                <span className="muted small">El contador de la máquina dice</span>
+                <input name="horas" inputMode="decimal" placeholder="h" aria-label="Horas totales del contador" required />
+                <span className="muted small">h</span>
+              </label>
+              <button type="submit" className="mini">
+                Cuadrar
+              </button>
+            </form>
+            <span className="muted small">
+              Horas: 7, 7.5 o 7:30. Lo que termines en la cola se anota solo con lo que escribas en “h”. “Cuadrar” ajusta el
+              total al que marca la impresora en su menú.
+            </span>
+          </div>
+          <datalist id="productos-horas">
+            {productosLista.map((p) => (
+              <option key={p.slug} value={p.nombre} />
+            ))}
+          </datalist>
+        </details>
+
+        {historialH.length ? (
+          <details>
+            <summary className="small muted">Historial de impresiones ({historialH.length})</summary>
+            <ul className="plain small horas-historial" style={{ marginTop: 8 }}>
+              {historialH.map((f) => (
+                <li key={f.id} className="row" style={{ margin: 0 }}>
+                  <span>
+                    {f.desde ? `${fechaCorta(f.desde, hoy)} – ` : ''}
+                    {fechaCorta(f.fecha, hoy)} ·{' '}
+                    {f.tipo === 'ajuste'
+                      ? `Ajuste ${f.horas > 0 ? '+' : '−'}${horasTexto(f.horas)}${f.descripcion ? ` (${f.descripcion})` : ''}`
+                      : `${[f.producto_slug ? productos.get(f.producto_slug) ?? f.producto_slug : null, f.descripcion]
+                          .filter(Boolean)
+                          .join(' — ') || 'Impresión'}${f.piezas ? ` · ${f.piezas} pz` : ''} · ${horasTexto(f.horas)}${
+                          f.tipo === 'carga inicial' ? ' (lo que ya llevaba)' : ''
+                        }`}
+                  </span>
+                  <form action={horasAction} style={{ marginLeft: 'auto' }}>
+                    <input type="hidden" name="slug" value={m.slug} />
+                    <input type="hidden" name="accion" value="borrar" />
+                    <input type="hidden" name="id" value={f.id} />
+                    <button type="submit" className="mini" title="Borrar (si se anotó por error)" aria-label="Borrar esta fila">
+                      ✕
+                    </button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+
+        {hechos.length ? (
+          <details>
+            <summary className="small muted">Mantenimientos hechos ({hechos.length})</summary>
+            <ul className="plain small horas-historial" style={{ marginTop: 8 }}>
+              {hechos.map((h) => (
+                <li key={h.id} className="row" style={{ margin: 0 }}>
+                  <span>
+                    {fechaCorta(h.fecha, hoy)} · {h.tarea} · a las {horasTexto(h.horas_maquina)}
+                    {h.nota ? ` · ${h.nota}` : ''}
+                  </span>
+                  <form action={mantenimientoAction} style={{ marginLeft: 'auto' }}>
+                    <input type="hidden" name="slug" value={m.slug} />
+                    <input type="hidden" name="accion" value="borrar_hecho" />
+                    <input type="hidden" name="id" value={h.id} />
+                    <button type="submit" className="mini" title="Deshacer (si se anotó por error)" aria-label="Deshacer">
+                      ✕
+                    </button>
+                  </form>
                 </li>
               ))}
             </ul>
