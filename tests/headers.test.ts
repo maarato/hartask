@@ -37,6 +37,6 @@ describe('what a Hartask page may load', () => {
 
   it('sends the headers on every path', async () => {
     const rules = await nextConfig(PHASE_PRODUCTION_SERVER).headers!();
-    expect(rules).toEqual([expect.objectContaining({ source: '/:path*' })]);
+    expect(rules[0]).toMatchObject({ source: '/:path*' });
   });
 });

@@ -37,8 +37,8 @@ export async function GET(request: Request) {
     headers: {
       'Content-Type': inline ?? 'application/octet-stream',
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${nombre}`,
-      // An SVG opened inline must not run script against this origin.
-      'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+      // An SVG opened inline must not run script against this origin: the policy
+      // that stops it is in next.config.mjs, where a route's own would be dropped.
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, max-age=300'
     }

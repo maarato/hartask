@@ -89,9 +89,11 @@ besides localhost and bare IP addresses, that Hartask answers to. Both are read
 at boot and shown read-only on `/settings`.
 
 Micho Store's board is used from a phone in the workshop, by the PC's IP address
-on the home Wi-Fi, so that installation needs `"host": "0.0.0.0"` in its
+on the home Wi-Fi, so that installation needs `"host": "::"` in its
 `hartask.config.json`. The file is not in git: without that line the phone stops
-reaching the board, and nothing on the PC looks wrong.
+reaching the board, and nothing on the PC looks wrong. `::` listens on IPv4 and
+IPv6; `0.0.0.0` is IPv4 only, and on Windows it makes every call a Python script
+sends to `localhost` wait about 2 s for the IPv6 one to fail.
 
 `HARTASK_AUTO_ARCHIVE` turns on archiving past the threshold without being
 asked. It runs after a mutation, never during a render — a page render must not

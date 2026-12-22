@@ -56,7 +56,22 @@ export default function nextConfig(phase) {
       middlewareClientMaxBodySize: 30 * 1024 * 1024
     },
     async headers() {
-      return [{ source: '/:path*', headers: securityHeaders(phase) }];
+      return [
+        { source: '/:path*', headers: securityHeaders(phase) },
+        // Micho Store: a product file opens in the browser as it is, and an SVG
+        // is a document that can carry script. The route cannot say so itself:
+        // Next drops a header a route sets when this list already set it, and
+        // the policy above allows inline scripts. The last match wins.
+        {
+          source: '/api/micho/archivo',
+          headers: [
+            {
+              key: 'Content-Security-Policy',
+              value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+            }
+          ]
+        }
+      ];
     }
   };
 }

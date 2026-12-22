@@ -47,6 +47,17 @@ describe('la guarda con las páginas de Micho Store', () => {
     expect(estado('/api/micho/insumos/foto', { 'content-type': 'text/plain' })).toBe(415);
   });
 
+  it('opens a product file under a policy with no scripts, set after the general one', async () => {
+    const reglas = await nextConfig('phase-production-server').headers!();
+    const general = reglas.findIndex((r) => r.source === '/:path*');
+    const archivo = reglas.findIndex((r) => r.source === '/api/micho/archivo');
+    // The last match wins, and only for a header spelled the same.
+    expect(archivo).toBeGreaterThan(general);
+    const politica = reglas[archivo].headers.find((h) => h.key === 'Content-Security-Policy')!.value;
+    expect(politica).toContain("default-src 'none'");
+    expect(politica).not.toContain('script-src');
+  });
+
   it('lets a whole 25 MB photo through the middleware, form around it included', () => {
     const limite = nextConfig('phase-production-server').experimental?.middlewareClientMaxBodySize;
     expect(limite).toBeGreaterThan(26 * 1024 * 1024);
