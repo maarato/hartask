@@ -39,6 +39,8 @@ export function resetDb(): void {
     DELETE FROM micho_producto_insumos;
     DELETE FROM micho_insumo_medidas;
     DELETE FROM micho_insumos;
+    DELETE FROM chat_messages;
+    DELETE FROM chat_conversations;
     DELETE FROM task_events;
     DELETE FROM task_notes;
     DELETE FROM prompt_runs;

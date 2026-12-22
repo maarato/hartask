@@ -1,8 +1,10 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isChatPreset } from '@/lib/hartask/chat/presets';
 import {
   configPath,
   ENV_KEYS,
+  isChatWriteMode,
   envOverrideFor,
   loadConfig,
   readStoredConfig,
@@ -27,7 +29,12 @@ export const EDITABLE_KEYS = [
   'autoArchive',
   'syncUrl',
   'syncToken',
-  'syncProjectId'
+  'syncProjectId',
+  'chatProvider',
+  'chatBaseUrl',
+  'chatModel',
+  'chatApiKey',
+  'chatWrites'
 ] as const;
 export type EditableKey = (typeof EDITABLE_KEYS)[number];
 
@@ -48,7 +55,7 @@ export type SettingView = {
 };
 
 /** The one place that decides a secret is never handed back. */
-const SECRET_KEYS = new Set<keyof HartaskConfig>(['syncToken']);
+const SECRET_KEYS = new Set<keyof HartaskConfig>(['syncToken', 'chatApiKey']);
 
 function mask(configured: boolean): string {
   return configured ? 'configurado' : 'sin configurar';
@@ -61,13 +68,29 @@ const LABELS: Record<keyof HartaskConfig, string> = {
   syncUrl: 'Hartask remoto con el que sincronizar',
   syncToken: 'Secreto compartido de sincronización',
   syncProjectId: 'Proyecto en el almacén remoto',
+  chatProvider: 'Proveedor del chat',
+  chatBaseUrl: 'URL base del proveedor',
+  chatModel: 'Modelo',
+  chatApiKey: 'Clave del proveedor',
+  chatWrites: 'Qué puede cambiar el chat',
   port: 'Puerto',
+  host: 'Dirección donde escucha',
+  allowedHosts: 'Nombres permitidos además de localhost y las IP',
   database: 'Base de datos',
   projectRoot: 'Raíz del proyecto',
   harnessScan: 'Escaneo del harness'
 };
 
 const RESTART_NOTE = 'Se lee al arrancar; cambiarlo aquí no tendría efecto hasta reiniciar.';
+
+/**
+ * Not editable here on purpose: opening the board to the network is something
+ * to decide in the file or the environment, not with a click on the page that
+ * the network would then reach.
+ */
+const HOST_NOTE =
+  'Se elige al arrancar. 127.0.0.1 es solo este equipo; 0.0.0.0 abre el board a la red local, ' +
+  'donde cualquiera puede leerlo y cambiarlo. Se cambia con HARTASK_HOST o host en el archivo.';
 
 /**
  * The port is the one editable setting that does not take effect immediately:
@@ -100,14 +123,20 @@ export function listSettings(): SettingView[] {
     override: overrideFor(key)
   }));
 
-  const readOnly: SettingView[] = (['database', 'projectRoot'] as const).map((key) => ({
-    key,
-    label: LABELS[key],
-    value: config[key],
-    editable: false,
-    override: overrideFor(key),
-    note: RESTART_NOTE
-  }));
+  const readOnly: SettingView[] = (['host', 'allowedHosts', 'database', 'projectRoot'] as const).map(
+    (key) => {
+      const value = config[key];
+      return {
+        key,
+        label: LABELS[key],
+        // A list reads as one line; none at all is said, not left blank.
+        value: Array.isArray(value) ? value.join(', ') || '(ninguno)' : value,
+        editable: false,
+        override: overrideFor(key),
+        note: key === 'host' ? HOST_NOTE : RESTART_NOTE
+      };
+    }
+  );
 
   return [...editable, ...readOnly];
 }
@@ -129,7 +158,40 @@ export function redactedConfig(): HartaskConfig {
   return redacted;
 }
 
-export type SettingsPatch = Partial<Pick<HartaskConfig, EditableKey>>;
+export type SettingsPatch = Partial<Pick<HartaskConfig, EditableKey>> & {
+  /** Forgets the stored chat key. An empty chatApiKey cannot say that: it means "keep it". */
+  clearChatApiKey?: boolean;
+};
+
+/** A base URL the server will fetch: http or https, or nothing for the preset's own. */
+function checkBaseUrl(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('chatBaseUrl must be a full URL, such as https://openrouter.ai/api/v1');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('chatBaseUrl must be an http or https URL');
+  }
+  // A credential in the URL would be shown back on every page that names the
+  // URL; the key has a field of its own for that reason.
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error('chatBaseUrl cannot carry a user, a password, a query or a fragment');
+  }
+  return trimmed;
+}
+
+/**
+ * What a key can look like. Anything else is a paste gone wrong — a newline, a
+ * space, an invisible character — and fetch would reject it with an error that
+ * quotes the whole value, so it is refused here, without being quoted.
+ */
+export function isUsableKey(value: string): boolean {
+  return /^[!-~]+$/.test(value);
+}
 
 /**
  * Merges the patch into what the file already holds — never into the effective
@@ -144,6 +206,37 @@ export function saveSettings(patch: SettingsPatch): HartaskConfig {
   if (patch.autoArchive !== undefined) next.autoArchive = patch.autoArchive;
   if (patch.syncUrl !== undefined) next.syncUrl = patch.syncUrl;
   if (patch.syncProjectId !== undefined) next.syncProjectId = patch.syncProjectId;
+  if (patch.chatProvider !== undefined) {
+    // Empty turns the chat off; anything else has to be a preset the chat knows.
+    if (patch.chatProvider && !isChatPreset(patch.chatProvider)) {
+      throw new Error(`chatProvider is not a known provider: ${patch.chatProvider}`);
+    }
+    next.chatProvider = patch.chatProvider;
+  }
+  if (patch.chatBaseUrl !== undefined) next.chatBaseUrl = checkBaseUrl(patch.chatBaseUrl);
+  // A stored key belongs to the provider it was entered for. Pointing the chat
+  // somewhere else without entering a key again would hand the old one to
+  // the new address on the next message, so the old one is forgotten instead.
+  const movedProvider = (next.chatProvider ?? '') !== (stored.chatProvider ?? '');
+  const movedUrl = (next.chatBaseUrl ?? '') !== (stored.chatBaseUrl ?? '');
+  if ((movedProvider || movedUrl) && !patch.chatApiKey) delete next.chatApiKey;
+  if (patch.chatModel !== undefined) next.chatModel = patch.chatModel.trim();
+  if (patch.chatWrites !== undefined) {
+    if (!isChatWriteMode(patch.chatWrites)) {
+      throw new Error('chatWrites must be ask, auto or read');
+    }
+    next.chatWrites = patch.chatWrites;
+  }
+  // Same rule as the sync token: the field is never pre-filled, so empty keeps
+  // what is stored, and forgetting it is its own explicit choice.
+  if (patch.clearChatApiKey) delete next.chatApiKey;
+  else if (patch.chatApiKey) {
+    const key = patch.chatApiKey.trim();
+    if (!isUsableKey(key)) {
+      throw new Error('chatApiKey has characters a key cannot have (spaces, line breaks or invisible ones)');
+    }
+    next.chatApiKey = key;
+  }
   // An empty submission leaves the stored secret alone, so saving the rest of
   // the form does not wipe a token the page never showed.
   if (patch.syncToken) next.syncToken = patch.syncToken;

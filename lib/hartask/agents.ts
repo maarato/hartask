@@ -45,6 +45,8 @@ function connectionSection(): string {
     `Start with \`GET ${base}/api/context\` before substantial work: it is the`,
     `cold-start briefing, and it carries the index of the documents this project`,
     `keeps. Write a checkpoint with \`POST ${base}/api/handoff\` before you stop.`,
+    `Send request bodies with \`Content-Type: application/json\`: Hartask refuses any`,
+    `other body with 415, because that is the shape a request from another website takes.`,
     ``,
     `Never read or write the SQLite file directly.`
   ];

@@ -202,3 +202,39 @@ export type PromptRun = SyncFields & {
 export function isPromptStatus(value: unknown): value is PromptStatus {
   return typeof value === 'string' && (PROMPT_STATUSES as readonly string[]).includes(value);
 }
+
+/**
+ * The chat tab. Local rows, never synced: see the comment on the tables in
+ * lib/db/schema.sql.
+ */
+export type ChatConversation = {
+  id: number;
+  title: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ChatRole = 'user' | 'assistant' | 'tool';
+
+/** How a tool call ended. `declined` is the user saying no to a write. */
+export type ChatToolStatus = 'ok' | 'error' | 'declined';
+
+/**
+ * One call the model asked for, with its arguments as the JSON text it sent,
+ * and anything the provider expects back with it (Gemini's thought signature).
+ */
+export type ChatToolCall = { id: string; name: string; arguments: string; extra?: unknown };
+
+export type ChatMessage = {
+  id: number;
+  conversation_id: number;
+  role: ChatRole;
+  content: string | null;
+  reasoning: string | null;
+  tool_calls: ChatToolCall[];
+  tool_call_id: string | null;
+  tool_name: string | null;
+  tool_status: ChatToolStatus | null;
+  model: string | null;
+  created_at: string;
+};

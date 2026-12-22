@@ -22,7 +22,9 @@ Rules:
 `;
 
 export const HARTASK_AVAILABLE_INTERFACE = `
-Available today over HTTP on this same server:
+Available today over HTTP on this same server. Send request bodies with
+Content-Type: application/json: any other body is refused with 415, because that
+is the shape a request from another website takes.
 
   GET   /api/context               cold-start briefing: project context, current
                                    task, status counts, recent events, current handoff,

@@ -1,9 +1,11 @@
+import { CHAT_PRESETS, chatPreset } from '@/lib/hartask/chat/presets';
+import { resolveChatSettings } from '@/lib/hartask/chat/settings';
 import { configPath, syncSettings } from '@/lib/hartask/config';
 import { listSettings, type SettingView } from '@/lib/hartask/settings';
 import { ensureProject } from '@/lib/hartask/repositories/projects';
 import { listOrigins } from '@/lib/hartask/sync/identity';
 import { lastSync, type LastSync } from '@/lib/hartask/sync/run';
-import { saveSettingsAction, syncNowAction } from './actions';
+import { saveChatSettingsAction, saveSettingsAction, syncNowAction } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -84,6 +86,143 @@ function LastSyncNotice({ outcome }: { outcome: LastSync }) {
         </span>
       )}
     </div>
+  );
+}
+
+/**
+ * The chat's settings, in a form of their own.
+ *
+ * Saying where the board goes is the point of the card: picking a provider
+ * means the board is read by someone else's model, and the page says so before
+ * anyone saves rather than after.
+ */
+function ChatSettings({ byKey }: { byKey: Map<string, SettingView> }) {
+  const provider = byKey.get('chatProvider')!;
+  const baseUrl = byKey.get('chatBaseUrl')!;
+  const model = byKey.get('chatModel')!;
+  const key = byKey.get('chatApiKey')!;
+  const writes = byKey.get('chatWrites')!;
+  const resolved = resolveChatSettings();
+  const preset = chatPreset(String(provider.value));
+
+  return (
+    <article className="card stack" id="chat">
+      <header className="section-head">
+        <h2>Chat con IA</h2>
+        <p className="muted small">
+          {resolved.ready
+            ? `Listo: ${resolved.preset?.label} con ${resolved.model}.`
+            : (resolved.reason ?? '')}
+        </p>
+      </header>
+
+      <p className="muted small">
+        El chat de la pestaña <em>Chat</em> usa un modelo de este proveedor y solo las tools de
+        Hartask. Lo que lee del board —tasks, notas, documentos, checkpoints— se envía al
+        proveedor para responder; con Ollama o LM Studio no sale de esta máquina.
+      </p>
+
+      <form action={saveChatSettingsAction} className="stack form">
+        <label className="stack field">
+          <span>{provider.label}</span>
+          <select name="chatProvider" defaultValue={String(provider.value)}>
+            <option value="">Apagado</option>
+            {CHAT_PRESETS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          {preset?.note ? <span className="muted small">{preset.note}</span> : null}
+          {provider.override ? <OverrideNote override={provider.override} /> : null}
+        </label>
+
+        <label className="stack field">
+          <span>{model.label}</span>
+          <input
+            name="chatModel"
+            defaultValue={String(model.value)}
+            placeholder={preset?.models[0] ?? 'nombre-del-modelo'}
+            list="chat-models"
+          />
+          <datalist id="chat-models">
+            {(preset?.models ?? []).map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+          <span className="muted small">
+            Tiene que ser un modelo que sepa usar tools.
+            {preset?.models.length
+              ? ` Vacío usa ${preset.models[0]}.`
+              : ' Guarda el proveedor para ver sugerencias.'}
+          </span>
+          {model.override ? <OverrideNote override={model.override} /> : null}
+        </label>
+
+        <label className="stack field">
+          <span>{key.label}</span>
+          <input
+            name="chatApiKey"
+            type="password"
+            placeholder={
+              resolved.keySource
+                ? `Configurada (${resolved.keySource}) — escribe una nueva para reemplazarla`
+                : 'Sin configurar'
+            }
+            autoComplete="new-password"
+          />
+          <span className="muted small">
+            No se muestra nunca; dejarlo vacío conserva la actual.
+            {preset?.keyEnv && preset.requiresKey
+              ? ` También se lee de ${preset.keyEnv} o HARTASK_CHAT_API_KEY, que es mejor sitio que el archivo si este se versiona.`
+              : null}
+          </span>
+          {resolved.keySource === 'HARTASK_CHAT_API_KEY' ? (
+            <span className="muted small">
+              Esta clave no es de un proveedor concreto: va al que esté elegido aquí, y la URL
+              base que la recibe es <code>{resolved.baseUrl}</code>.
+            </span>
+          ) : null}
+          {key.override ? <OverrideNote override={key.override} /> : null}
+        </label>
+        <label className="row checkbox">
+          <input type="checkbox" name="clearChatApiKey" />
+          <span>Olvidar la clave guardada en el archivo</span>
+        </label>
+
+        <label className="stack field">
+          <span>{writes.label}</span>
+          <select name="chatWrites" defaultValue={String(writes.value)}>
+            <option value="ask">Pedir aprobación antes de cada cambio</option>
+            <option value="auto">Cambiar el board sin preguntar</option>
+            <option value="read">Solo lectura</option>
+          </select>
+          <span className="muted small">
+            El chat nunca sincroniza ni toma prompts de la cola, sea cual sea el modo.
+          </span>
+          {writes.override ? <OverrideNote override={writes.override} /> : null}
+        </label>
+
+        <details>
+          <summary className="small">URL base</summary>
+          <label className="stack field">
+            <span>{baseUrl.label}</span>
+            <input
+              name="chatBaseUrl"
+              type="url"
+              defaultValue={String(baseUrl.value)}
+              placeholder={preset?.baseUrl || 'https://.../v1'}
+            />
+            <span className="muted small">
+              Vacío usa la del proveedor. Para un proxy o un servidor propio compatible con OpenAI.
+            </span>
+            {baseUrl.override ? <OverrideNote override={baseUrl.override} /> : null}
+          </label>
+        </details>
+
+        <button type="submit">Guardar el chat</button>
+      </form>
+    </article>
   );
 }
 
@@ -238,6 +377,8 @@ export default function SettingsPage() {
           <button type="submit">Guardar</button>
         </form>
       </article>
+
+      <ChatSettings byKey={byKey} />
 
       <article className="card stack">
         <header className="section-head">

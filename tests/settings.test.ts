@@ -8,6 +8,7 @@ import {
   resetConfigCache
 } from '@/lib/hartask/config';
 import { listSettings, redactedConfig, saveSettings } from '@/lib/hartask/settings';
+import { chatStatus, resolveChatSettings } from '@/lib/hartask/chat/settings';
 
 function storedFile(): Record<string, unknown> {
   return JSON.parse(readFileSync(configPath(), 'utf8')) as Record<string, unknown>;
@@ -20,10 +21,16 @@ beforeEach(() => {
   delete process.env.HARTASK_SYNC_TOKEN;
   delete process.env.HARTASK_AUTO_ARCHIVE;
   delete process.env.HARTASK_PORT;
+  delete process.env.HARTASK_CHAT_API_KEY;
+  delete process.env.HARTASK_CHAT_WRITES;
+  delete process.env.GROQ_API_KEY;
   resetConfigCache();
 });
 
 afterEach(() => {
+  delete process.env.GROQ_API_KEY;
+  delete process.env.HARTASK_CHAT_API_KEY;
+  delete process.env.HARTASK_CHAT_WRITES;
   delete process.env.HARTASK_PORT;
   delete process.env.HARTASK_PROJECT_NAME;
   delete process.env.HARTASK_ARCHIVE_REMINDER_THRESHOLD;
@@ -137,9 +144,14 @@ describe('listSettings', () => {
       'autoArchive',
       'syncUrl',
       'syncToken',
-      'syncProjectId'
+      'syncProjectId',
+      'chatProvider',
+      'chatBaseUrl',
+      'chatModel',
+      'chatApiKey',
+      'chatWrites'
     ]);
-    expect(readOnly).toEqual(['database', 'projectRoot']);
+    expect(readOnly).toEqual(['host', 'allowedHosts', 'database', 'projectRoot']);
   });
 
   it('never hands back the sync token, only whether one is set', () => {
@@ -249,5 +261,137 @@ describe('the port', () => {
     const view = listSettings().find((setting) => setting.key === 'port');
     expect(view?.editable).toBe(true);
     expect(view?.note).toMatch(/reiniciar/i);
+  });
+});
+
+describe('chat settings', () => {
+  it('never hands back the chat key, from the file or from the environment', () => {
+    saveSettings({ chatProvider: 'groq', chatApiKey: 'gsk-file-secret' });
+    process.env.HARTASK_CHAT_API_KEY = 'gsk-env-secret';
+    resetConfigCache();
+
+    const view = listSettings().find((setting) => setting.key === 'chatApiKey');
+    expect(view?.secret).toBe(true);
+    expect(view?.value).toBe('configurado');
+    expect(view?.override?.value).toBe('configurado');
+    const everything = JSON.stringify([listSettings(), redactedConfig()]);
+    expect(everything).not.toContain('gsk-file-secret');
+    expect(everything).not.toContain('gsk-env-secret');
+  });
+
+  it('keeps the stored key when the field is empty, and forgets it only when asked', () => {
+    saveSettings({ chatApiKey: 'gsk-file-secret' });
+    saveSettings({ chatModel: 'llama-3.3-70b-versatile', chatApiKey: '' });
+    expect(storedFile().chatApiKey).toBe('gsk-file-secret');
+
+    saveSettings({ clearChatApiKey: true });
+    expect(storedFile().chatApiKey).toBeUndefined();
+  });
+
+  it('refuses a provider it does not know, a URL it cannot fetch and a write mode that does not exist', () => {
+    expect(() => saveSettings({ chatProvider: 'nope' })).toThrow(/chatProvider/);
+    expect(() => saveSettings({ chatBaseUrl: 'file:///etc/passwd' })).toThrow(/http/);
+    expect(() => saveSettings({ chatBaseUrl: 'not a url' })).toThrow(/URL/);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(() => saveSettings({ chatWrites: 'yolo' as any })).toThrow(/chatWrites/);
+  });
+
+  it('keeps the stored write mode when the environment names one that does not exist', () => {
+    saveSettings({ chatWrites: 'read' });
+    process.env.HARTASK_CHAT_WRITES = 'everything';
+    resetConfigCache();
+
+    // Falling back to auto on a typo would hand the chat the board.
+    expect(loadConfig().chatWrites).toBe('read');
+  });
+});
+
+describe('where the chat key may go', () => {
+  it('forgets the stored key when the provider or the URL changes without a new one', () => {
+    saveSettings({ chatProvider: 'groq', chatApiKey: 'gsk-for-groq' });
+    saveSettings({ chatProvider: 'groq', chatModel: 'llama-3.3-70b-versatile' });
+    expect(storedFile().chatApiKey).toBe('gsk-for-groq');
+
+    // Same key, new address: the key is not carried over to it.
+    saveSettings({ chatProvider: 'custom', chatBaseUrl: 'https://elsewhere.example/v1' });
+    expect(storedFile().chatApiKey).toBeUndefined();
+
+    saveSettings({ chatProvider: 'openai', chatBaseUrl: '', chatApiKey: 'sk-new' });
+    expect(storedFile().chatApiKey).toBe('sk-new');
+  });
+
+  it('refuses a key with characters no key has, without quoting it', () => {
+    let message = '';
+    try {
+      saveSettings({ chatApiKey: 'sk-abc\ndef' });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/chatApiKey/);
+    expect(message).not.toContain('sk-abc');
+  });
+
+  it('refuses a base URL that carries a credential, a query or a fragment', () => {
+    expect(() => saveSettings({ chatBaseUrl: 'https://user:pass@proxy.example/v1' })).toThrow(/user/);
+    expect(() => saveSettings({ chatBaseUrl: 'https://proxy.example/v1?key=abc' })).toThrow(/query/);
+  });
+
+  it("sends a provider's own variable only to that provider's own host", () => {
+    process.env.GROQ_API_KEY = 'gsk-from-the-shell';
+    saveSettings({ chatProvider: 'groq' });
+    expect(resolveChatSettings()).toMatchObject({ ready: true, apiKey: 'gsk-from-the-shell', keySource: 'GROQ_API_KEY' });
+
+    saveSettings({ chatProvider: 'groq', chatBaseUrl: 'https://proxy.example/openai/v1' });
+    expect(resolveChatSettings()).toMatchObject({ ready: false, apiKey: '' });
+  });
+
+  it("resolves the key in Hartask's usual order: its own variable, the file, the provider's variable", () => {
+    process.env.GROQ_API_KEY = 'gsk-from-the-shell';
+    saveSettings({ chatProvider: 'groq', chatApiKey: 'gsk-in-the-file' });
+    expect(resolveChatSettings()).toMatchObject({ apiKey: 'gsk-in-the-file', keySource: 'hartask.config.json' });
+
+    process.env.HARTASK_CHAT_API_KEY = 'gsk-for-hartask';
+    resetConfigCache();
+    expect(resolveChatSettings()).toMatchObject({ apiKey: 'gsk-for-hartask', keySource: 'HARTASK_CHAT_API_KEY' });
+
+    delete process.env.HARTASK_CHAT_API_KEY;
+    saveSettings({ clearChatApiKey: true });
+    expect(resolveChatSettings()).toMatchObject({ apiKey: 'gsk-from-the-shell', keySource: 'GROQ_API_KEY' });
+  });
+
+  it('says where the key came from, never what it is', () => {
+    process.env.GROQ_API_KEY = 'gsk-from-the-shell';
+    saveSettings({ chatProvider: 'groq' });
+
+    const status = chatStatus();
+    expect(status).toMatchObject({ ready: true, key: 'configurado', key_source: 'GROQ_API_KEY' });
+    expect(JSON.stringify(status)).not.toContain('gsk-from-the-shell');
+  });
+
+  it('is off until a provider is chosen', () => {
+    expect(resolveChatSettings()).toMatchObject({ ready: false, reason: expect.stringMatching(/apagado/) });
+  });
+});
+
+describe('where Hartask listens, as the settings page shows it', () => {
+  afterEach(() => {
+    delete process.env.HARTASK_HOST;
+    delete process.env.HARTASK_ALLOWED_HOSTS;
+    resetConfigCache();
+  });
+
+  it('defaults to this machine only, and says so read-only', () => {
+    const host = listSettings().find((setting) => setting.key === 'host');
+    expect(host).toMatchObject({ value: '127.0.0.1', editable: false });
+    expect(listSettings().find((setting) => setting.key === 'allowedHosts')?.value).toBe('(ninguno)');
+  });
+
+  it('shows what the environment chose, the same way the launcher reads it', () => {
+    process.env.HARTASK_HOST = '0.0.0.0';
+    process.env.HARTASK_ALLOWED_HOSTS = 'hartask.example.com, otra.lan';
+    resetConfigCache();
+
+    expect(loadConfig()).toMatchObject({ host: '0.0.0.0', allowedHosts: ['hartask.example.com', 'otra.lan'] });
+    expect(listSettings().find((setting) => setting.key === 'host')?.override?.name).toBe('HARTASK_HOST');
   });
 });

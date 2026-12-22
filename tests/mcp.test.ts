@@ -432,3 +432,83 @@ describe('what MCP can reach that it could not', () => {
     expect(JSON.parse(text).syncToken).toMatch(/configurado|sin configurar/);
   });
 });
+
+describe('what an agent can read without knowing where to look', () => {
+  it('lists the Prompt Stack in every status, not only what is queued', async () => {
+    const task = createTask({ title: 'Con prompts' });
+    createPrompt({ prompt: 'borrador', status: 'DRAFT', taskId: task.id });
+    createPrompt({ prompt: 'en cola', status: 'READY' });
+
+    const all = await callTool('hartask_list_prompts');
+    const drafts = await callTool('hartask_list_prompts', { status: ['DRAFT'] });
+    const forTask = await callTool('hartask_list_prompts', { task_id: task.public_id });
+
+    expect(all.data.map((p: { prompt: string }) => p.prompt).sort()).toEqual(['borrador', 'en cola']);
+    expect(drafts.data).toHaveLength(1);
+    expect(forTask.data.map((p: { prompt: string }) => p.prompt)).toEqual(['borrador']);
+    expect((await callTool('hartask_list_prompts', { task_id: 'TASK-999' })).isError).toBe(true);
+  });
+
+  it('lists earlier checkpoints, newest first', async () => {
+    await callTool('hartask_update_handoff', { done: 'primero' });
+    await callTool('hartask_update_handoff', { done: 'segundo' });
+
+    const { data } = await callTool('hartask_list_handoffs', { limit: 5 });
+    expect(data.map((h: { what_was_done: string }) => h.what_was_done)).toEqual(['segundo', 'primero']);
+  });
+
+  it('filters the board by area, includes archived tasks on request, and can list it compact', async () => {
+    createTask({ title: 'De sync', category: 'sync', description: 'detalle largo' });
+    createTask({ title: 'Sin área' });
+
+    const sync = await callTool('hartask_list_tasks', { category: 'sync' });
+    const compact = await callTool('hartask_list_tasks', { compact: true });
+
+    expect(sync.data.tasks.map((t: { title: string }) => t.title)).toEqual(['De sync']);
+    expect(compact.text).not.toContain('detalle largo');
+    expect(compact.data.tasks[0]).toEqual(
+      expect.objectContaining({ public_id: expect.any(String), title: expect.any(String), status: expect.any(String) })
+    );
+    expect(compact.data.tasks[0]).not.toHaveProperty('uuid');
+  });
+
+  it('carries the index of shared contexts in the briefing, as hartask_get_context_doc promises', async () => {
+    await callTool('hartask_write_context_doc', { slug: 'sync-merge', title: 'Cómo funciona el merge' });
+    const { data } = await callTool('hartask_start_session');
+
+    expect(data.contexts.map((c: { slug: string }) => c.slug)).toEqual(['sync-merge']);
+    expect(data.contexts[0]).not.toHaveProperty('body');
+  });
+});
+
+describe('auto-archive through MCP', () => {
+  afterEach(() => {
+    delete process.env.HARTASK_AUTO_ARCHIVE;
+    delete process.env.HARTASK_ARCHIVE_REMINDER_THRESHOLD;
+    resetConfigCache();
+  });
+
+  it('runs after a task is created through MCP, like it does through the HTTP routes', async () => {
+    process.env.HARTASK_AUTO_ARCHIVE = 'true';
+    process.env.HARTASK_ARCHIVE_REMINDER_THRESHOLD = '1';
+    resetConfigCache();
+    createTask({ title: 'vieja', status: 'DONE' });
+    createTask({ title: 'otra vieja', status: 'DONE' });
+
+    await callTool('hartask_create_task', { title: 'nueva', status: 'READY' });
+
+    const onBoard = listTasks().map((task) => task.title);
+    expect(onBoard).toEqual(['nueva']);
+  });
+
+  it('leaves a restored task restored', async () => {
+    process.env.HARTASK_AUTO_ARCHIVE = 'true';
+    process.env.HARTASK_ARCHIVE_REMINDER_THRESHOLD = '0';
+    resetConfigCache();
+    const done = createTask({ title: 'terminada', status: 'DONE' });
+    await callTool('hartask_archive_task', { id: done.public_id });
+
+    await callTool('hartask_archive_task', { id: done.public_id, restore: true });
+    expect(getTask(done.id)?.archived_at).toBeNull();
+  });
+});
