@@ -434,6 +434,9 @@ button.mini { padding:3px 9px; font-size:12px; border-radius:7px; }
 
 /* Status picker: radio buttons drawn as one segmented control. */
 .segmentos { display:flex; flex-wrap:wrap; gap:6px; flex:1 1 100%; }
+/* The radio is hidden, not gone: it is placed inside its own label, so a row
+   that scrolls sideways clips it instead of letting it widen the page. */
+.segmento { position:relative; }
 .segmento input { position:absolute; opacity:0; pointer-events:none; }
 .segmento span {
   display:inline-block; padding:6px 12px; border-radius:999px; font-size:13px; cursor:pointer;
