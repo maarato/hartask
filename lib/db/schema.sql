@@ -389,6 +389,52 @@ CREATE TABLE IF NOT EXISTS micho_carrete_movs (
 CREATE INDEX IF NOT EXISTS idx_micho_carrete_movs_maquina ON micho_carrete_movs(maquina_id, id);
 CREATE INDEX IF NOT EXISTS idx_micho_carrete_movs_trabajo ON micho_carrete_movs(trabajo_id);
 
+-- Horas de impresión de cada máquina: una fila por impresión o por tanda
+-- ("17 esculturas de 7 h"). `desde` es para lo que se imprimió en varios días
+-- (la carga inicial de lo que ya llevaba); un ajuste cuadra el total con el
+-- contador de la máquina y no cuenta para el ritmo de horas por día.
+CREATE TABLE IF NOT EXISTS micho_maquina_horas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  maquina_id INTEGER NOT NULL REFERENCES micho_maquinas(id) ON DELETE CASCADE,
+  fecha TEXT NOT NULL,
+  desde TEXT,
+  horas REAL NOT NULL,
+  piezas INTEGER,
+  producto_slug TEXT,
+  descripcion TEXT,
+  trabajo_id INTEGER REFERENCES micho_cola(id) ON DELETE SET NULL,
+  tipo TEXT NOT NULL DEFAULT 'impresión' CHECK(tipo IN ('impresión','carga inicial','ajuste')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_micho_maquina_horas ON micho_maquina_horas(maquina_id, fecha);
+
+-- Plan de mantenimiento de cada máquina: qué se hace, cada cuántas horas de
+-- impresión y/o cada cuántos días, qué se necesita y de dónde sale el intervalo.
+CREATE TABLE IF NOT EXISTS micho_mantenimientos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  maquina_id INTEGER NOT NULL REFERENCES micho_maquinas(id) ON DELETE CASCADE,
+  tarea TEXT NOT NULL,
+  cada_horas REAL,
+  cada_dias INTEGER,
+  material TEXT,
+  fuente TEXT,
+  orden INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_micho_mantenimientos ON micho_mantenimientos(maquina_id, orden);
+
+-- Cada vez que se hizo un mantenimiento, con las horas que llevaba la máquina:
+-- de ahí se cuenta cuándo vuelve a tocar.
+CREATE TABLE IF NOT EXISTS micho_mantenimiento_hechos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  mantenimiento_id INTEGER NOT NULL REFERENCES micho_mantenimientos(id) ON DELETE CASCADE,
+  fecha TEXT NOT NULL,
+  horas_maquina REAL NOT NULL,
+  nota TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_micho_mantenimiento_hechos ON micho_mantenimiento_hechos(mantenimiento_id, fecha);
+
 -- Anaqueles del taller con los filamentos abiertos que se usan ahora mismo (no el
 -- stock de carretes nuevos). Cada filamento lleva color, material y lo que le
 -- queda en % aproximado, sin pesarlo. Quitarlo (se acabó o se fue a una

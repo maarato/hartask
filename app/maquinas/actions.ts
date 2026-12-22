@@ -36,6 +36,21 @@ import {
   terminarCarrete
 } from '@/lib/micho/carretes';
 import { VarianteFaltante } from '@/lib/micho/stock';
+import { leerMinutos } from '@/lib/micho/impresion';
+import {
+  ajustarContador,
+  anotarHoras,
+  aplicarPlantilla,
+  borrarHecho,
+  borrarHoras,
+  borrarMantenimiento,
+  ErrorMantenimiento,
+  guardarMantenimiento,
+  horasTexto,
+  marcarHecho,
+  obtenerHoras,
+  obtenerMantenimiento
+} from '@/lib/micho/mantenimiento';
 import {
   actualizarAnaquel,
   agregarFilamento,
@@ -195,6 +210,23 @@ function avisoFilamento(slug: string, mensaje: string): never {
 }
 
 /**
+ * Hours as typed: "7", "7.5" or "7,5" are hours; "7:30", "7 h 30" or "90 min"
+ * go through the print-time reader. Blank is null, nonsense is NaN.
+ */
+function horasEscritas(formData: FormData, field: string): number | null {
+  const t = text(formData, field);
+  if (t === null) return null;
+  if (/^\d+([.,]\d+)?$/.test(t)) return Number(t.replace(',', '.'));
+  const min = leerMinutos(t);
+  return min === null ? NaN : min / 60;
+}
+
+/** Back to the machine's hours and maintenance section, saying what could not be done. */
+function avisoHoras(slug: string, mensaje: string): never {
+  redirect(`/maquinas/${slug}?aviso_horas=${encodeURIComponent(mensaje)}#horas`);
+}
+
+/**
  * Moves a job. Finishing one takes the grams typed for each slot from its
  * spool (`gramos_<ranura>`), and a product job can also register the pieces
  * in stock (and take its materials), which is the point of tying the queue to
@@ -216,6 +248,9 @@ export async function trabajoAction(formData: FormData): Promise<void> {
       .map((k) => ({ ranura: Number(k.slice(7)), gramos: gramos(formData, k) ?? 0 }))
       .filter((g) => g.gramos !== 0);
     const conStock = Boolean(t.producto_slug) && formData.get('a_stock') === '1';
+    const h = horasEscritas(formData, 'horas');
+    const m = listarMaquinas().find((x) => x.id === t.maquina_id);
+    if (Number.isNaN(h) && m) avisoHoras(m.slug, 'No entendí las horas: escribe 7, 7.5 o 7:30');
     try {
       registrarImpresion(t.maquina_id, {
         gastos,
@@ -225,9 +260,18 @@ export async function trabajoAction(formData: FormData): Promise<void> {
       });
     } catch (e) {
       if (!(e instanceof ErrorCarrete) && !(e instanceof VarianteFaltante)) throw e;
-      const m = listarMaquinas().find((x) => x.id === t.maquina_id);
       if (m) avisoFilamento(m.slug, e.message);
       throw e;
+    }
+    // The hours it took go to the machine's count, which is what maintenance is measured in.
+    if (h !== null && h > 0) {
+      anotarHoras(t.maquina_id, {
+        horas: h,
+        piezas: t.piezas,
+        productoSlug: t.producto_slug,
+        descripcion: t.descripcion,
+        trabajoId: t.id
+      });
     }
   } else if (esEstadoCola(estado)) {
     moverTrabajo(id, estado);
@@ -381,6 +425,96 @@ export async function anaquelAction(formData: FormData): Promise<void> {
     if (id) actualizarAnaquel(id, { nombre: text(formData, 'nombre') ?? '', nota: text(formData, 'nota') });
     else crearAnaquel(text(formData, 'nombre') ?? '', text(formData, 'nota'));
   });
+}
+
+// ---------------------------------------------------------------------------
+// Horas de impresión y mantenimiento
+// ---------------------------------------------------------------------------
+
+/**
+ * A print or batch typed by hand (pieces × hours each, or the hours of all),
+ * squaring the total with the machine's counter, or taking a wrong row out.
+ */
+export async function horasAction(formData: FormData): Promise<void> {
+  const m = maquina(formData);
+  const accion = text(formData, 'accion');
+  try {
+    if (accion === 'borrar') {
+      const fila = obtenerHoras(entero(formData, 'id') ?? 0);
+      if (fila && fila.maquina_id === m.id) borrarHoras(fila.id);
+    } else if (accion === 'contador') {
+      const total = horasEscritas(formData, 'horas');
+      if (total === null) return;
+      if (Number.isNaN(total)) avisoHoras(m.slug, 'No entendí las horas del contador');
+      ajustarContador(m.id, total);
+    } else {
+      const piezas = entero(formData, 'piezas');
+      const cadaUna = horasEscritas(formData, 'horas_pieza');
+      const todas = horasEscritas(formData, 'horas');
+      if ((cadaUna !== null && Number.isNaN(cadaUna)) || (todas !== null && Number.isNaN(todas))) {
+        avisoHoras(m.slug, 'No entendí las horas: escribe 7, 7.5 o 7:30');
+      }
+      // "Qué imprimió" is free text with the products as suggestions, like the filament form.
+      const que = text(formData, 'que');
+      const producto = que
+        ? listarProductos().find((p) => p.slug && p.nombre.toLowerCase() === que.toLowerCase())
+        : undefined;
+      anotarHoras(m.id, {
+        horas: todas,
+        piezas,
+        horasPieza: cadaUna,
+        fecha: text(formData, 'fecha'),
+        productoSlug: producto?.slug ?? null,
+        descripcion: producto ? null : que
+      });
+    }
+  } catch (e) {
+    if (e instanceof ErrorMantenimiento) avisoHoras(m.slug, e.message);
+    throw e;
+  }
+  refrescar();
+}
+
+/**
+ * The maintenance plan: marking a task done (dated, into the log as well),
+ * adding or changing one, taking one out, loading the model's suggested plan,
+ * or undoing a "hecho" written by mistake.
+ */
+export async function mantenimientoAction(formData: FormData): Promise<void> {
+  const m = maquina(formData);
+  const accion = text(formData, 'accion');
+  const id = entero(formData, 'id');
+  const tarea = id ? obtenerMantenimiento(id) : null;
+  if (id && accion !== 'borrar_hecho' && (!tarea || tarea.maquina_id !== m.id)) return;
+  try {
+    if (accion === 'hecho' && tarea) {
+      const hecho = marcarHecho(tarea.id, { fecha: text(formData, 'fecha'), nota: text(formData, 'nota') });
+      addNote(
+        ficha(formData).id,
+        `**Mantenimiento:** ${tarea.tarea} (a las ${horasTexto(hecho.horas_maquina)} de impresión)${hecho.nota ? ` — ${hecho.nota}` : ''}`,
+        'human'
+      );
+    } else if (accion === 'borrar' && tarea) {
+      borrarMantenimiento(tarea.id);
+    } else if (accion === 'plantilla') {
+      aplicarPlantilla(m);
+    } else if (accion === 'borrar_hecho' && id) {
+      borrarHecho(id);
+    } else if (accion === 'guardar') {
+      guardarMantenimiento(m.id, {
+        id: tarea?.id ?? null,
+        tarea: text(formData, 'tarea') ?? '',
+        cada_horas: aNumero(text(formData, 'cada_horas')),
+        cada_dias: aNumero(text(formData, 'cada_dias')),
+        material: text(formData, 'material'),
+        fuente: text(formData, 'fuente')
+      });
+    }
+  } catch (e) {
+    if (e instanceof ErrorMantenimiento) avisoHoras(m.slug, e.message);
+    throw e;
+  }
+  refrescar();
 }
 
 export async function guardarInfoMaquinaAction(formData: FormData): Promise<void> {
